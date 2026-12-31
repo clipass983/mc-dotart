@@ -16,10 +16,10 @@
 <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5"/></svg>
 <input id="file" type="file" accept="image/*"></label>
 <div id="imageError" role="alert"></div>
-<small>縮小後のαが128未満なら背景、128〜254なら空色と合成して配置します。設定を変えると自動で再計算します。</small>
+<small>選択した画像は拡大・縮小後のαが128未満なら背景、128〜254なら空色と合成して配置します。配置上限・画角・角度・高さを変えると自動で再計算します。</small>
 <h3>絵の作り方</h3>
-<div class="row"><label for="budget">配置ブロック上限</label><input id="budget" type="number" min="1000" max="400000" value="200000" required></div>
-<input aria-label="配置ブロック上限の調整" type="range" id="amount" min="1000" max="400000" step="1000" value="200000">
+<div class="row"><label for="budget">ろうそくの配置上限</label><input id="budget" type="number" min="1000" max="400000" value="200000" required></div>
+<input aria-label="ろうそくの配置上限の調整" type="range" id="amount" min="1000" max="400000" step="1000" value="200000">
 <div class="row">1ブロックあたり<small>ろうそく1〜4本を自動選択</small></div>
 <div class="row"><label for="fov">縦画角</label><div><input type="number" id="fov" value="44" min="30" max="70" required> °</div></div>
 <input aria-label="縦画角の調整" type="range" id="angle" min="30" max="70" value="44">
@@ -44,7 +44,7 @@
 </div>
 <h3>書き出し</h3>
 <div class="row">形式<div id="format"><button type="button" data-fmt="datapack" aria-pressed="true">データパック</button><button type="button" data-fmt="schem">.schem</button><button type="button" data-fmt="litematic">.litematic</button></div></div>
-<small>出力対象は Java版 1.17〜1.21.3（通常のオーバーワールド）です。ゲーム内での動作は未確認です。</small>
+<small>出力対象は Java版 1.17〜1.21.3（通常のオーバーワールド）です。ゲーム内での動作や各MODでの読み込みは未確認です。</small>
 <div id="relative" hidden></div>
 <strong class="warning">配置先を上書きします。空のワールドを使ってください。</strong>
 <div id="notice" role="alert"></div><div id="fixTools" hidden></div>
