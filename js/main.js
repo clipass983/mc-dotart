@@ -6,7 +6,7 @@ source.width=source.height=256;
 const input=source.getContext('2d',{willReadFrequently:true});
 const statusText=$('status'),download=$('download'),spinner=$('spinner');
 let bg=[189,215,245];
-let sample=true,result,worker,timer,revision=0,showSource=false,imageState='loading',solid=false,yaw=.6,pitch=.5;
+let sample=true,result,worker,timer,revision=0,showSource=false,imageState='loading',solid=false,yaw=.6,solidPitch=.5,zoom=1,panX=0,panY=0;
 const labels=['配置数','描画距離','半径','高さ','被覆率'];
 function stats(values=[]){
   $('stats').replaceChildren(...labels.map((name,i)=>{
@@ -20,6 +20,8 @@ function view(original){
   $('original').setAttribute('aria-pressed',original&&!solid);
   $('output').setAttribute('aria-pressed',!original&&!solid);
   $('solid').setAttribute('aria-pressed',solid);
+  $('solidTools').hidden=!solid;
+  $('solidHelp').hidden=!solid;
   if(solid&&result)return drawSolid();
   if(original||!result){
     const img=input.getImageData(0,0,256,256);
@@ -47,15 +49,15 @@ $('solid').onclick=()=>{solid=true;view(false)};
 function drawSolid(){
   const img=new ImageData(256,256),zbuf=new Float32Array(65536).fill(-1e9);
   for(let i=0;i<65536;i++){img.data.set(bg,4*i);img.data[4*i+3]=255}
-  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(solidPitch),sp=Math.sin(solidPitch);
   let r=1;
   for(const p of result.points)r=Math.max(r,Math.abs(pointX(p)),Math.abs(pointZ(p)),depthOf(p)/2);
-  const scale=120/r;
+  const scale=120/r*zoom;
   for(let i=0;i<result.points.length;i++){
     const p=result.points[i];
     const x=pointX(p),z=pointZ(p),y=-depthOf(p)+200;
     const a=x*cy-z*sy,b=x*sy+z*cy;
-    const sx=Math.round(128+a*scale),syy=Math.round(128-(y*cp-b*sp)*scale),d=y*sp+b*cp;
+    const sx=Math.round(128+panX+a*scale),syy=Math.round(128+panY-(y*cp-b*sp)*scale),d=y*sp+b*cp;
     if(sx<0||sx>255||syy<0||syy>255)continue;
     const j=syy*256+sx;
     if(d<=zbuf[j])continue;
@@ -67,19 +69,54 @@ function drawSolid(){
 }
 let drag=null;
 const canvas=document.querySelector('canvas');
+const pointers=new Map();
 canvas.style.touchAction='none';
-canvas.onpointerdown=e=>{if(solid){drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)}};
+canvas.onpointerdown=e=>{
+  if(!solid)return;
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  drag=[e.clientX,e.clientY,e.shiftKey];
+};
 canvas.onpointermove=e=>{
-  if(!drag||!result)return;
-  yaw+=(e.clientX-drag[0])*.01;
-  pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-drag[1])*.01));
-  drag=[e.clientX,e.clientY];
+  if(!solid||!pointers.has(e.pointerId))return;
+  const prev=pointers.get(e.pointerId);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pointers.size===2){
+    const [a,b]=[...pointers.values()];
+    const d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+    if(canvas._pinch)zoom=Math.max(.3,Math.min(8,zoom*d/canvas._pinch));
+    canvas._pinch=d;
+  }else if(drag){
+    const rect=canvas.getBoundingClientRect(),unit=256/rect.width;
+    if(drag[2]){panX+=(e.clientX-prev[0])*unit;panY+=(e.clientY-prev[1])*unit}
+    else{
+      yaw+=(e.clientX-prev[0])*.01;
+      solidPitch=Math.max(-1.4,Math.min(1.4,solidPitch+(e.clientY-prev[1])*.01));
+    }
+  }
   drawSolid();
 };
-canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
+canvas.onpointerup=canvas.onpointercancel=e=>{
+  pointers.delete(e.pointerId);
+  if(pointers.size<2)canvas._pinch=null;
+  if(!pointers.size)drag=null;
+};
+canvas.onwheel=e=>{
+  if(!solid)return;
+  e.preventDefault();
+  zoom=Math.max(.3,Math.min(8,zoom*(e.deltaY<0?1.15:1/1.15)));
+  drawSolid();
+};
+function resetSolid(){yaw=.6;solidPitch=.5;zoom=1;panX=panY=0;if(solid&&result)drawSolid()}
+$('zoomIn').onclick=()=>{zoom=Math.min(8,zoom*1.3);drawSolid()};
+$('zoomOut').onclick=()=>{zoom=Math.max(.3,zoom/1.3);drawSolid()};
+$('zoomReset').onclick=resetSolid;
+canvas.ondblclick=()=>{if(solid)resetSolid()};
 const coords=()=>['x','y','z'].map(id=>$(id).valueAsNumber);
 let format='datapack',saving=false,saveError='';
 function update(){
+  const angle=+$('pitch').value;
+  $('pitchNote').textContent=angle===85?'85°が推奨です':angle===90?'90°では中央に十字が出ます':'85°が推奨です（現在'+angle+'°）';
   const zip=format==='datapack',v=version();
   $('zipHelp').hidden=!zip;
   $('relative').hidden=zip;
@@ -99,7 +136,7 @@ function update(){
       stats([result.points.length.toLocaleString('en-US'),g.chunks+' ch',g.radius,g.height,(100*result.coverage).toFixed(2)+'%']);
       if(min>max)error='配置が高すぎるため視点を移動しても収まりません。上限や縦画角を下げてください。';
       else if(y<min||y>max)error='視点Yは '+min+'〜'+max+' にしてください。';
-      else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 85';
+      else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 '+$('pitch').value;
     }
     statusText.textContent=error||issue||saveError||(result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み');
   }
@@ -118,8 +155,8 @@ function convert(){
   worker?.terminate();clearTimeout(timer);
   saveError='';
   fail('計算中');spinner.hidden=false;view(false);
-  if(!$('budget').validity.valid||!$('fov').validity.valid)return fail('設定値を確認');
-  const budget=+$('budget').value,fov=+$('fov').value;
+  if(!$('budget').validity.valid||!$('fov').validity.valid||!$('pitch').validity.valid)return fail('設定値を確認');
+  const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value;
   function finish(data){
     if(id!==revision)return;
     if(data.phase){statusText.textContent=data.phase;return}
@@ -128,7 +165,7 @@ function convert(){
     result={...data,box:bounds(data.points),boxImage:data.boxImage||Uint8ClampedArray.from(data.box)};view(showSource);update();
   }
   timer=setTimeout(async()=>{
-    if(sample && budget===200000 && fov===44){
+    if(sample && budget===200000 && fov===44 && pitch===85){
       try{
         const buf=await (await fetch('assets/sample.bin?v=6')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
@@ -147,11 +184,11 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('計算エラー')};
-      worker.postMessage({budget,fov,sample,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({budget,fov,pitch,sample,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }
-for(const [a,b] of [['budget','amount'],['fov','angle']]){
+for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']]){
   $(a).oninput=()=>{$(b).value=$(a).value;convert()};
   $(b).oninput=()=>{$(a).value=$(b).value;convert()};
 }
