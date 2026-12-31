@@ -72,7 +72,7 @@ function convert(){
   timer=setTimeout(async()=>{
     if(sample && budget===200000 && fov===44 && k===candle.defaultVariant){
       try{
-        const buf=await (await fetch('assets/sample.bin?v=3')).arrayBuffer();
+        const buf=await (await fetch('assets/sample.bin?v=4')).arrayBuffer();
         if(buf.byteLength===1262152)return finish({
           coverage:new DataView(buf).getFloat64(0,true),
           points:new Uint32Array(buf,8,budget),colors:new Uint8Array(buf,800008,budget),

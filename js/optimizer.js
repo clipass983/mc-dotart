@@ -11,12 +11,13 @@ function optimize({pixels,budget,k,fov,sample},model){
   if(!area) throw Error('不透明な部分がありません');
   postMessage({phase:'配置を計算中（1/2）'});
   const focal=128/Math.tan(fov*Math.PI/360);
-  const near=Math.ceil(Math.max(80,Math.min(300,focal*Math.sqrt(shape.length*(model.halfWidth/8)**2*budget/(2.5*area)))));
+  // Keep the nearest planes available even at high density.
+  const near=80;
   let sub,n,grid;
   // Cache the projected intervals per axis. A whole depth plane reuses them.
   const stride=4*shape.length, spans=new Int16Array(401*1024*stride);
-  function reset(s){
-    sub=s; n=s*256; grid=new Int32Array(n*n);
+  function reset(s,placing=false){
+    sub=s; n=s*256; grid=placing ? new Uint8Array(n*n) : new Int32Array(n*n);
     for(let d=near;d<=400;d++){
       const h=Math.floor(d*128/focal);
       for(let j=0;j<shape.length;j++){
@@ -34,33 +35,65 @@ function optimize({pixels,budget,k,fov,sample},model){
     for(let y=0;y<n;y++)for(let x=0;x<n;x++)grid[y*n+x]=fg[Math.floor(y/s)*256+Math.floor(x/s)];
   }
   // 10 bits each for signed X,Z (biased by 512) and positive depth.
-  function raster(code,paint=0){
+  function score(code){
     const base=(code>>>20)*1024*stride;
     let x=base+(code&1023)*stride,z=base+((code>>>10)&1023)*stride+2,gain=0;
     for(let j=0;j<shape.length;j++,x+=4,z+=4){
       const left=spans[x],right=spans[x+1],end=spans[z+1];
       for(let y=spans[z];y<end;y++)
-        for(let a=y*n+left,b=y*n+right;a<b;a++){
-          if(grid[a]===1)gain++;
-          if(paint && grid[a])grid[a]=paint;
-        }
+        for(let a=y*n+left,b=y*n+right;a<b;a++)gain+=values[bands[a]];
     }
     return gain;
   }
-  reset(8);
+  function raster(code,paint){
+    const base=(code>>>20)*1024*stride;
+    let x=base+(code&1023)*stride,z=base+((code>>>10)&1023)*stride+2;
+    for(let j=0;j<shape.length;j++,x+=4,z+=4){
+      const left=spans[x],right=spans[x+1],end=spans[z+1];
+      for(let y=spans[z];y<end;y++)
+        for(let a=y*n+left,b=y*n+right;a<b;a++){
+          const id=grid[a];
+          if(!id)continue;
+          if(!paint && id>1 && --remaining[id]<=0)values[id]=1;
+          grid[a]=paint;
+        }
+    }
+  }
+  // Score on the preview lattice. During placement zero means background
+  // or already covered. The two colour passes rebuild their own point IDs.
+  reset(15,true);
+  const bands=grid, weight=10, remaining=new Float64Array(20);
+  const values=Uint8Array.from({length:20},(_,id)=>
+    id===0 ? 0 : id===1 ? 2 : id<4 ? weight : id<12 ? 6 : 4);
+  const density=shape.length*(model.halfWidth*focal/(8*near))**2*budget/area;
+  const goal=Math.min(.95,.42+.20*density);
+  for(let i=0;i<P;i++){
+    if(!fg[i])continue;
+    const x=Math.abs((i&255)-127.5),y=Math.abs((i>>8)-127.5);
+    const a=Math.min(x,y),b=Math.max(x,y);
+    const d=(b-a)/Math.SQRT2,t=Math.abs(2*a-b)/Math.sqrt(5);
+    // Resolve intersections once, in axis, diagonal, then 1:2 order.
+    const id=a<8 ? 2+Math.floor(a) : d<8 ? 10+Math.floor(d) : t<2 ? 18+Math.floor(t) : 1;
+    if(id===1)continue;
+    remaining[id]+=goal*sub*sub;
+    for(let j=0;j<sub;j++){
+      const p=((i>>8)*sub+j)*n+(i&255)*sub;
+      grid.fill(id,p,p+sub);
+    }
+  }
   const bins=[];
   function add(g,p){if(g)(bins[g]??=[]).push(p)}
   let seed=42;
   // Enumerate only depths whose maximum possible gain reaches this bin.
   let depth=near;
-  const bound=d=>shape.length*Math.ceil(16*focal*model.halfWidth/(16*d-maxHeight))**2;
+  const bound=d=>weight*shape.length*Math.ceil(2*sub*focal*model.halfWidth/(16*d-maxHeight))**2;
   const points=[];
   for(let g=bound(near);g && points.length<budget;g--){
     while(depth<=400 && bound(depth)>=g){
       const h=Math.floor(depth*128/focal);
       for(let z=-h;z<=h;z++)for(let x=-h;x<=h;x++){
         const p=(depth<<20)+((z+512)<<10)+x+512;
-        add(raster(p),p);
+        add(score(p),p);
       }
       depth++;
     }
@@ -70,8 +103,8 @@ function optimize({pixels,budget,k,fov,sample},model){
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
       const j=Math.floor(seed/4294967296*q.length), p=q[j];
       q[j]=q[q.length-1]; q.pop();
-      const a=raster(p);
-      if(a===g){raster(p,2); points.push(p)}
+      const a=score(p);
+      if(a===g){raster(p,0); points.push(p)}
       else add(a,p);
     }
     bins[g]=null;
