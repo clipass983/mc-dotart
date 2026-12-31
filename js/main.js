@@ -19,8 +19,15 @@ function view(original){
   showSource=original;
   $('original').setAttribute('aria-pressed',original);
   $('output').setAttribute('aria-pressed',!original);
-  ctx.fillStyle=`rgb(${bg})`;ctx.fillRect(0,0,256,256);
-  if(original||!result)ctx.drawImage(source,0,0);
+  if(original||!result){
+    const img=input.getImageData(0,0,256,256);
+    for(let i=0;i<65536;i++){
+      const a=img.data[4*i+3]/255;
+      for(let c=0;c<3;c++)img.data[4*i+c]=img.data[4*i+c]*a+bg[c]*(1-a);
+      img.data[4*i+3]=255;
+    }
+    ctx.putImageData(img,0,0);
+  }
   else{
     const img=new ImageData(256,256),src=result.preview;
     for(let i=0;i<65536;i++){

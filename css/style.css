@@ -64,11 +64,13 @@ code{color:#252d28}
 
 #format{display:flex;gap:6px}
 #format button{padding:4px 10px;border:1px solid #b3bcb7;background:#fff;cursor:pointer;font:inherit}
-#format button[aria-pressed="true"]{background:#16834d;color:#fff;border-color:#16834d}
 
 #version{font:inherit;padding:4px 6px;border:1px solid #b3bcb7;background:#fff}
 
-#bgpresets button[aria-pressed="true"]{background:#16834d;color:#fff;border-color:#16834d}
 #bgpresets button{height:34px}
 #bg{width:34px;height:34px;box-sizing:border-box}
-#bg.selected{border:2px solid var(--green);background:#e8f5ed;padding:3px}
+#bg{padding:3px;background:#fff}
+#bg::-webkit-color-swatch-wrapper{padding:0}
+#bg::-webkit-color-swatch{border:1px solid #b3bcb7}
+#bg::-moz-color-swatch{border:1px solid #b3bcb7}
+#bg.selected{border:2px solid var(--green);background:#e8f5ed}

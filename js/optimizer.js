@@ -11,7 +11,12 @@ function optimize({pixels,budget,k,fov,sample},model){
     if(pixels[4*i+3]>=128 && (!sample || sum>60)) { fg[i]=1; area++; }
   }
   if(!area) throw Error('不透明な部分がありません');
-  postMessage({phase:'配置を計算中（1/2）'});
+  let shown=-1;
+  const report=(label,frac)=>{
+    const pct=Math.min(99,Math.floor(frac*100));
+    if(pct!==shown){shown=pct;postMessage({phase:label+' '+pct+'%'})}
+  };
+  report('配置を計算中',0);
   const focal=128/Math.tan(fov*Math.PI/360);
 
   let sub,n,grid;
@@ -96,7 +101,9 @@ function optimize({pixels,budget,k,fov,sample},model){
   let depth=near;
   const bound=d=>weight*shape.length*Math.ceil(2*sub*focal*model.halfWidth/(16*d-maxHeight))**2;
   const points=[];
-  for(let g=bound(near);g && points.length<budget;g--){
+  const top=bound(near);
+  for(let g=top;g && points.length<budget;g--){
+    report('配置を計算中',.4*Math.max(points.length/budget,(top-g)/top));
     while(depth<=far && bound(depth)>=g){
       const h=Math.floor(depth*128/focal);
       for(let z=-h;z<=h;z++)for(let x=-h;x<=h;x++){
@@ -117,14 +124,14 @@ function optimize({pixels,budget,k,fov,sample},model){
     }
     bins[g]=null;
   }
-  postMessage({phase:'配色を計算中（2/2）'});
+  report('配色を計算中',.4);
   const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>(points[b]>>>20)-(points[a]>>>20));
   function draw(s){
     reset(s);
     for(const i of order)raster(points[i],i+2);
   }
   draw(res);
-  const colors=fit(grid,points.length,target,pal,res,smoothWeight,passes,rounds);
+  const colors=fit(grid,points.length,target,pal,res,smoothWeight,passes,rounds,report);
   if(res!==15)draw(15);
   // 遠方から再描画。元々の最前面だけ調べれば、背後の採否は既に確定している。
   const front=grid, keep=[];
@@ -145,6 +152,7 @@ function optimize({pixels,budget,k,fov,sample},model){
     keep.push(i);
   }
   keep.sort((a,b)=>a-b);
+  report('仕上げ中',.95);
   const preview=new Uint8ClampedArray(P*4);
   let covered=0;
   for(let i=0;i<P;i++){
@@ -164,10 +172,11 @@ function optimize({pixels,budget,k,fov,sample},model){
 }
 
 // [A; W HA]の疎な列。Hは被覆した近傍で割ってある
-function fit(grid,m,target,pal,s,W,passes,rounds){
+function fit(grid,m,target,pal,s,W,passes,rounds,report){
   const totals=new Uint16Array(P);
   const cols=Array.from({length:m},()=>[]), valid=new Uint8Array(P);
   for(let p=0;p<P;p++){
+    if(!(p&4095))report('配色を計算中',.4+.05*p/P);
     const counts=new Map();
     let total=0;
     for(let y=0;y<s;y++){
@@ -203,6 +212,7 @@ function fit(grid,m,target,pal,s,W,passes,rounds){
     return id;
   }
   for(let i=0;i<m;i++){
+    if(!(i&8191))report('配色を計算中',.45+.05*i/m);
     const a=cols[i], smooth=new Map();
     let r=0,g=0,b=0,mass=0;
     for(let j=0;j<a.length;j+=2){
@@ -218,7 +228,9 @@ function fit(grid,m,target,pal,s,W,passes,rounds){
   for(let p=0;p<P;p++)if(valid[p])neighbours(p,(q,w)=>{
     for(let c=0;c<3;c++)residual[(P+p)*3+c]+=W*w*residual[q*3+c]/den[p];
   });
-  for(let pass=0;pass<rounds;pass++)for(let i=0;i<m;i++){
+  for(let pass=0;pass<rounds;pass++){
+    report('配色を計算中',.5+.15*pass/rounds);
+    for(let i=0;i<m;i++){
     const a=cols[i],old=pal[colors[i]];
     if(!a.length)continue;
     let r=0,g=0,b=0,norm=0;
@@ -230,7 +242,8 @@ function fit(grid,m,target,pal,s,W,passes,rounds){
     if(next!==old)for(let j=0;j<a.length;j+=2)for(let c=0;c<3;c++)
       residual[a[j]*3+c]+=a[j+1]*(next[c]-old[c]);
   }
-  if(passes)refine(cols,colors,target,pal,totals,passes);
+  }
+  if(passes)refine(cols,colors,target,pal,totals,passes,report);
   return colors;
 }
 
@@ -265,7 +278,7 @@ function de00([l,a,b],[L,A,B]){
 }
 
 // Compare only pixels touched by a recolour or a two-bundle swap.
-function refine(cols,colors,target,pal,totals,passes){
+function refine(cols,colors,target,pal,totals,passes,report){
   const sums=new Int32Array(P*3), goals=[], cost=new Float64Array(P)
   const previous=new Int32Array(P).fill(-1), partner=new Int32Array(cols.length).fill(-1)
   for(let i=0;i<cols.length;i++){
@@ -311,6 +324,7 @@ function refine(cols,colors,target,pal,totals,passes){
     return diff
   }
   for(let pass=0;pass<passes;pass++)for(let i=0;i<cols.length;i++){
+    if(!(i&8191))report('配色を計算中',.65+.3*(pass+i/cols.length)/passes);
     const a=cols[i]
     if(!a.length)continue
     const old=colors[i]
