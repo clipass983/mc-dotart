@@ -26,7 +26,7 @@ Both formats require browser support for `CompressionStream`. Choose ZIP if comp
 
 ## How it works
 
-The image fits inside 256 × 256 pixels. The pitch is fixed at 85°. At each candidate position the worker projects the tops of 1–4 candle bundles in perspective and greedily selects candidates by foreground coverage gain using 15 × 15 samples per pixel. The 85° tilt and mixed bundle sizes almost eliminate the central cross that appears at 90°.
+The image fits inside 256 × 256 pixels. The pitch defaults to 85° (60–90° selectable). At each candidate position the worker projects the tops of 1–4 candle bundles in perspective and greedily selects candidates by foreground coverage gain using 15 × 15 samples per pixel. Where nearby colors vary a lot, near bundles are limited to a single candle so a large bundle does not straddle an outline. The 85° tilt and mixed bundle sizes almost eliminate the central cross that appears at 90°.
 
 Colors are fitted with side faces included: each candle is rendered as a box, and visible face areas with assumed shading (top 1.0, north/south 0.8, east/west 0.6) determine the 17-color assignment, followed by recoloring and pair swaps that lower ΔE00. The preview shows the side-included view, with gaps as background. Textures and in-game sampling can change the result. The shading assumption is unverified in game.
 

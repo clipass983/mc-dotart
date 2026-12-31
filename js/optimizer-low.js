@@ -3,7 +3,9 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
   pixels=colorTargets(pixels,sample);
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const tilted=mixed||pitch!==90, sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
-  const near=budget<=50000?40:60,passes=2,rounds=10,loss=0,far=Math.min(400,Math.max(80,farDepth||400));
+  // 混在時は平坦部の被覆を補うため、従来の開始距離60から5層手前も候補に入れる。
+  const near=budget<=50000?40:(mixed?55:60);
+  const passes=2,rounds=10,loss=0,far=Math.min(400,Math.max(80,farDepth||400));
   const res=15,smoothWeight=2;
   const start=performance.now(), {shape,maxHeight}=model.projection(mixed?4:k), pal=model.palette;
   const fg=new Uint8Array(P), target=new Float32Array(P*3);
@@ -107,7 +109,10 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     if(mixed){
       const start=prepare(depthOf(code),pointZ(code)),a=rows[start>>>16],x=pointX(code);
       let best=0;
-      for(let count=4;count;count--){
+      // 1束の本数上限は座標ごとに固定し、キュー内で利得が増えないようにする。
+      const d=depthOf(code)+eyeOffset,z=pointZ(code),scale=focal/(d*sin+z*cos);
+      const limit=limitSize(128-x*scale,128+scale*(d*cos-z*sin),scale);
+      for(let count=limit;count;count--){
         const index=(start&65535)+count;
         let gain=0;
         for(let q=a[index-1],stop=a[index];q<stop;q+=4){
@@ -157,6 +162,9 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
   const values=Uint8Array.from({length:20},(_,id)=>
     id===0 ? 0 : id===1 ? 2 : id<4 ? weight : id<12 ? 6 : 4);
   const density=shape.length*(model.halfWidth*focal/(8*near))**2*budget/area;
+  // 被覆の余裕が少ない場合は、輪郭でも大きい束を許す。
+  const plain=Math.max(5.8,focal/near);
+  const limitSize=mixed&&bundleScaleLimits(pixels,fg,plain,plain*(1-.25*Math.min(1,density/4)),65);
   const goal=Math.min(.95,.42+.20*density);
   for(let i=0;i<P;i++){
     if(!fg[i])continue;

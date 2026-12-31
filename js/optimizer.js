@@ -77,17 +77,26 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   let spanCount=0;
   const counts=new Uint16Array(grid.length);
   const used=new Set(),words=new DataView(grid.buffer);
-  // [探索する最遠層, 新しく覆う標本数の下限]。最後だけ近距離を解禁する。
-  const phases=[[90,130],[115,75],[145,38],[170,16],[210,5],[far,1],[near-1,1]].filter(([d])=>d>=40);
-  for(const [phase,[limitD,threshold]] of phases.entries()){
-    const first=limitD<near?closest:near;
+  // 1画素に4束を割り当てられる場合、主走査の最大投影幅を平坦部で4%、
+  // 輪郭で20%まで絞る。束が少ないときは制限を二次的に弱める。
+  const room=Math.min(1,budget/(4*area))**2;
+  const plain=Math.max(4.8,focal/near*(1-.04*room));
+  const edge=Math.max(4,focal/near*(1-.2*room));
+  const limitSize=mixed&&bundleScaleLimits(pixels,fg,plain,edge,52);
+  const frontEnd=Math.max(near-1,Math.ceil(focal/edge)-1);
+  // [開始層, 終了層, 新しく覆う標本数の下限, 逆順で全形状を解禁]。
+  // まず輪郭で大きい束を避ける。穴がまとまって残った所だけ先に制限を外し、
+  // 最後にまだ空いている座標を奥から再訪する。
+  const phases=[[near,90,130],[near,115,75],[near,145,38],[near,170,16],
+    [Math.max(closest,Math.ceil(near*.96)),frontEnd,24,true],
+    [near,210,5],[near,far,1],[closest,frontEnd,1,true]];
+  for(const [phase,[first,limitD,threshold,reverse]] of phases.entries()){
     for(let depth=first;depth<=limitD && points.length<budget*1.6;depth++){
       if((depth-first)%32===0){
 
         report('配置を計算中',.4*(phase+(depth-first)/(limitD-first+1))/phases.length);
       }
-      // 予算に余裕がある場合、穴埋めには投影の小さい遠い束を先に試す。
-      const plane=shallow&&budget>=150000&&limitD<near?limitD+first-depth:depth;
+      const plane=reverse?limitD+first-depth:depth;
       for(const [d,z,D] of layers[plane]||[]){
         let lines;
         const scale=sub*focal/D,cy=n/2+scale*((d+eyeOffset)*cos-z*sin);
@@ -102,7 +111,8 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
           if(used.has(code))continue;
           lines??=prepare(d,z);
           let best=threshold-1,choice=0;
-          for(let count=mixed?4:k;count>=(mixed?1:k);count--){
+          const maxCount=!mixed?k:reverse?4:limitSize(128-x*focal/D,cy/sub,focal/D);
+          for(let count=maxCount;count>=(mixed?1:k);count--){
             const a=lines[count];
             let gain=0;
             for(let q=0;q<a.length;q+=4){
@@ -160,9 +170,39 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[a])-depthOf(points[b]));
   for(const i of order)removeIfAllowed(i,0);
   let excess=sizes.reduce((n,k)=>n+Number(k>0),0)-budget;
-  // 枠を超えた場合は単独で覆う標本が少ない束から再判定して外す。
-  for(let loss=1;excess>0;loss*=2){
+  const trimmed=excess>0;
+  // 単独で覆う標本が少ない束から外す。小さな差を区別し、大幅な超過時だけ倍増する。
+  for(let loss=1;excess>0;loss=loss<16?loss+1:loss*2){
     for(const i of order)if(sizes[i]&&removeIfAllowed(i,loss)&&!--excess)break;
+  }
+  // 間引きで開いた穴を奥の束の形状変更で補う。手前の輪郭を保ち、
+  // 同じ座標で前景の被覆が厳密に増えるときだけ入れ替える。
+  if(mixed&&trimmed){
+    function update(a,x,delta){
+      let changed=0;
+      for(let q=0;q<a.length;q+=4){
+        const base=a[q],u=x*a[q+3],end=base+Math.min(n,Math.ceil(a[q+2]-u));
+        for(let j=base+Math.max(0,Math.ceil(a[q+1]-u));j<end;j++){
+          // 同一束の天面同士の重なりも、0と1の境界を越えたときだけ数える。
+          if(delta>0?counts[j]++===0:--counts[j]===0)changed+=grid[j];
+        }
+      }
+      return changed;
+    }
+    for(let t=order.length-1;t>=0;t--){
+      const i=order[t],old=sizes[i];
+      if(!old)continue;
+      const p=points[i],d=depthOf(p),z=pointZ(p),x=pointX(p);
+      if((d+eyeOffset)*sin+z*cos<frontEnd+1)continue;
+      const lines=prepare(d,z);
+      let best=update(lines[old],x,-1);
+      for(let count=4;count;count--)if(count!==old){
+        const gain=update(lines[count],x,1);
+        update(lines[count],x,-1);
+        if(gain>best){best=gain;sizes[i]=count}
+      }
+      update(lines[sizes[i]],x,1);
+    }
   }
   let kept=0;
   for(let i=0;i<points.length;i++)if(sizes[i]){
