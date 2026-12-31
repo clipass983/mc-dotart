@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="css/style.css">
 <header><div class="wrap">
 <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="#16834d" d="M0 0h8v8H0zm11 0h8v8h-8zM0 11h8v8H0z"/><path d="M22 0h8v8h-8zM11 11h8v8h-8zm11 0h8v8h-8zM0 22h8v8H0zm11 0h8v8h-8zm11 0h8v8h-8z"/></svg>
-<h1>mc-dotart</h1><span>Minecraft Java Edition <b>1.21.1</b></span>
+<h1>mc-dotart</h1><span>Minecraft Java Edition</span>
 </div></header>
 <main class="wrap">
 <form id="settings">
@@ -24,6 +24,13 @@
 <hr>
 <div class="row">視点座標<small>真下 90°</small></div>
 <div class="coords"><label>X<input type="number" id="x" value="0" required></label><label>Y<input type="number" id="y" value="336" required></label><label>Z<input type="number" id="z" value="0" required></label></div>
+<div class="row"><label for="version">バージョン</label><select id="version">
+<option value="0">1.17 – 1.18</option>
+<option value="1">1.19 – 1.20.4</option>
+<option value="2">1.20.5 – 1.20.6</option>
+<option value="3" selected>1.21 – 1.21.1</option>
+<option value="4">1.21.2 以降</option>
+</select></div>
 <div class="row">形式<div id="format"><button type="button" data-fmt="datapack" aria-pressed="true">データパック</button><button type="button" data-fmt="schem">.schem</button><button type="button" data-fmt="litematic">.litematic</button></div></div>
 <button id="download" disabled type="button"><svg width="19" height="19" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.7" fill="none"><path d="M10 1v12m-5-5 5 5 5-5M2 13v5h16v-5"/></svg>データパックをダウンロード</button>
 </div>

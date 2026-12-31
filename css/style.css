@@ -65,3 +65,5 @@ code{color:#252d28}
 #format{display:flex;gap:6px}
 #format button{padding:4px 10px;border:1px solid #b3bcb7;background:#fff;cursor:pointer;font:inherit}
 #format button[aria-pressed="true"]{background:#16834d;color:#fff;border-color:#16834d}
+
+#version{font:inherit;padding:4px 6px;border:1px solid #b3bcb7;background:#fff}

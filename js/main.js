@@ -125,6 +125,15 @@ $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};
 $('drop').ondragleave=()=>$('drop').classList.remove('drag');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load(e.dataTransfer.files[0])};
 let format='datapack';
+// pack: datapack pack_format, data: DataVersion, litematic: format version
+const versions=[
+  {pack:8,data:2975,litematic:6},
+  {pack:15,data:3465,litematic:6},
+  {pack:41,data:3837,litematic:7},
+  {pack:48,data:3955,litematic:7},
+  {pack:57,data:4189,litematic:7}
+];
+const version=()=>versions[+$('version').value];
 for(const b of document.querySelectorAll('#format button'))
   b.onclick=()=>{
     format=b.dataset.fmt;
@@ -134,9 +143,9 @@ for(const b of document.querySelectorAll('#format button'))
 download.onclick=async()=>{
   download.disabled=true;
   try{
-    const blob=format==='datapack'?datapack(result,candle,k,...coords())
-      :format==='schem'?await schem(result,candle,k)
-      :await litematic(result,candle,k);
+    const blob=format==='datapack'?datapack(result,candle,k,...coords(),version())
+      :format==='schem'?await schem(result,candle,k,version())
+      :await litematic(result,candle,k,version());
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
     link.download='mc-dotart.'+(format==='datapack'?'zip':format);

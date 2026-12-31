@@ -37,10 +37,10 @@ function geometry(points,x,y,z){
   }
   return {radius:Math.ceil(Math.sqrt(radius)),height:high-low+1,chunks:Math.ceil(chunks)+1,min:y-high,max:y-low};
 }
-function datapack({points,colors},model,k,x,y,z){
-  const files=[['pack.mcmeta',JSON.stringify({pack:{pack_format:48,description:'mc-dotart'}})]];
+function datapack({points,colors},model,k,x,y,z,version){
+  const files=[['pack.mcmeta',JSON.stringify({pack:{pack_format:version.pack,description:'mc-dotart'}})]];
   const states=model.palette.map((_,i)=>model.state(i,k));
-  const root='data/dotart/function/';
+  const root='data/dotart/'+(version.pack>=48?'function':'functions')+'/';
   files.push([root+'build.mcfunction','function dotart:part0\n']);
   for(let i=0;i<points.length;){
     const part=i/4096,lines=[];

@@ -40,7 +40,7 @@ function bounds(points){
   }
   return {x0,y0,z0,w:x1-x0+1,h:y1-y0+1,l:z1-z0+1};
 }
-async function schem({points,colors},model,k){
+async function schem({points,colors},model,k,version){
   const b=bounds(points),states=model.palette.map((_,i)=>'minecraft:'+model.state(i,k));
   const data=new Uint8Array(b.w*b.h*b.l);
   for(let i=0;i<points.length;i++){
@@ -49,14 +49,14 @@ async function schem({points,colors},model,k){
   }
   const palette=[['minecraft:air',NBT.int,0],...states.map((s,i)=>[s,NBT.int,i+1])];
   return gzip(nbtWriter().root('Schematic',[
-    ['Version',NBT.int,2],['DataVersion',NBT.int,3955],
+    ['Version',NBT.int,2],['DataVersion',NBT.int,version.data],
     ['Width',NBT.short,b.w],['Height',NBT.short,b.h],['Length',NBT.short,b.l],
     ['Offset',NBT.intArray,[b.x0,b.y0,b.z0]],
     ['PaletteMax',NBT.int,states.length+1],['Palette',NBT.compound,palette],
     ['BlockData',7,data]
   ]));
 }
-async function litematic({points,colors},model,k){
+async function litematic({points,colors},model,k,version){
   const b=bounds(points),volume=b.w*b.h*b.l;
   const palette=[{name:'minecraft:air'},...model.palette.map((_,i)=>{
     const s=model.state(i,k),m=s.match(/^([a-z_]+)(?:\[(.*)\])?$/);
@@ -90,7 +90,7 @@ async function litematic({points,colors},model,k){
     ['PendingFluidTicks',NBT.list,[NBT.compound,[]]]
   ];
   return gzip(nbtWriter().root('',[
-    ['MinecraftDataVersion',NBT.int,3955],['Version',NBT.int,6],
+    ['MinecraftDataVersion',NBT.int,version.data],['Version',NBT.int,version.litematic],
     ['Metadata',NBT.compound,[
       ['Name',NBT.string,'mc-dotart'],['Author',NBT.string,'mc-dotart'],
       ['Description',NBT.string,''],
