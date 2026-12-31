@@ -89,16 +89,18 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // [開始層, 終了層, 新しく覆う標本数の下限, 逆順で全形状を解禁]。
   // まず輪郭で大きい束を避ける。穴がまとまって残った所だけ先に制限を外し、
   // 最後にまだ空いている座標を奥から再訪する。
+  // 大面積を埋める段階は奥の小さい投影を優先し、同点なら少ない本数を選ぶ。
+  // 終盤は孤立した1標本を拾う前に、複数の穴をまとめて埋める。
   const phases=[[near,90,130],[near,115,75],[near,145,38],[near,170,16],
     [Math.max(closest,Math.ceil(near*.96)),frontEnd,24,true],
-    [near,210,5],[near,far,1],[closest,frontEnd,1,true]];
-  for(const [phase,[first,limitD,threshold,reverse]] of phases.entries()){
+    [near,210,5],[near,far,3],[near,far,2],[near,far,1],[closest,frontEnd,1,true]];
+  for(const [phase,[first,limitD,threshold,unlock]] of phases.entries()){
     for(let depth=first;depth<=limitD && points.length<budget*1.6;depth++){
       if((depth-first)%32===0){
 
         report('配置を計算中',.4*(phase+(depth-first)/(limitD-first+1))/phases.length);
       }
-      const plane=reverse?limitD+first-depth:depth;
+      const plane=unlock||threshold>=75?limitD+first-depth:depth;
       for(const [d,z,D] of layers[plane]||[]){
         let lines;
         const scale=sub*focal/D,cy=n/2+scale*((d+eyeOffset)*cos-z*sin);
@@ -113,7 +115,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
           if(used.has(code))continue;
           lines??=prepare(d,z);
           let best=threshold-1,choice=0;
-          const maxCount=!mixed?k:reverse?4:limitSize(128-x*focal/D,cy/sub,focal/D);
+          const maxCount=!mixed?k:unlock?4:limitSize(128-x*focal/D,cy/sub,focal/D);
           for(let count=maxCount;count>=(mixed?1:k);count--){
             const a=lines[count];
             let gain=0;
@@ -124,7 +126,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
               for(;j+3<end;j+=4)gain+=Math.imul(words.getUint32(j),0x01010101)>>>24;
               for(;j<end;j++)gain+=grid[j];
             }
-            if(gain>best){best=gain;choice=count}
+            if(gain>best||threshold>=38&&choice&&gain===best){best=gain;choice=count}
           }
           if(!choice)continue;
           points.push(code);used.add(code);
@@ -180,7 +182,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // 通常は間引きで開いた穴を奥の束で補う。候補を使い切っても前景の
   // 4%を超えて空くときは手前も再評価する。tiles は間引き前の未被覆数。
   const sparse=points.length<budget&&tiles.reduce((a,b)=>a+b,0)>.04*area*sub*sub;
-  if(mixed&&(trimmed||sparse)){
+  if(mixed){
     function update(a,x,delta){
       let changed=0;
       for(let q=0;q<a.length;q+=4){
@@ -192,7 +194,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
       }
       return changed;
     }
-    for(let t=order.length-1;t>=0;t--){
+    if(trimmed||sparse)for(let t=order.length-1;t>=0;t--){
       const i=order[t],old=sizes[i];
       if(!old)continue;
       const p=points[i],d=depthOf(p),z=pointZ(p),x=pointX(p);
@@ -205,6 +207,18 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
         if(gain>best){best=gain;sizes[i]=count}
       }
       update(lines[sizes[i]],x,1);
+    }
+    // 手前から、前景の被覆数を維持できる最小の束に置き換える。
+    for(const i of order){
+      const old=sizes[i];
+      if(old<=1)continue;
+      const p=points[i],x=pointX(p),lines=prepare(depthOf(p),pointZ(p));
+      const loss=update(lines[old],x,-1);
+      for(let count=1;count<old;count++){
+        if(update(lines[count],x,1)>=loss){sizes[i]=count;break}
+        update(lines[count],x,-1);
+      }
+      if(sizes[i]===old)update(lines[old],x,1);
     }
   }
   let kept=0;
