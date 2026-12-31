@@ -359,6 +359,7 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,report,plan},candle,
  const H=240,len=N*H,depth=new Float64Array(buffer,0,len),face=new Int32Array(buffer,len*8,len);
  const sky=boxSky,target=new Float32Array(P*3),areas=new Uint32Array(points.length*3);
  const background=new Int32Array(P*3),totals=new Uint16Array(P);
+ const hits=out.boxHits=new Uint8Array(P),spill=[];
  const cols=Array.from({length:points.length},()=>[]);
  let radius=0,min=Infinity,max=0,range=0
  const row=(a,b)=>Math.ceil(1919.5+F*(a*c-b*s)/(a*s+b*c))
@@ -398,21 +399,25 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,report,plan},candle,
      const [r,g,b,a]=pixels.subarray(4*p,4*p+4);
      target.set([r,g,b],3*p);
      let total=0;
-     if(a>=128&&(!sample||r+g+b>60)){
-       const weights=new Map();
-       for(let y=0;y<15;y++){
-         const j=(((p>>8)*15-y0)+y)*N+(p&255)*15;
-         for(let k=j;k<j+15;k++){
-           const id=face[k];
-           if(!id)continue;
-           const i=(id>>3)-2,w=id&7;
-           areas[i*3+5-w]++;
-           weights.set(i,(weights.get(i)||0)+w);total++;
-         }
+     const valid=a>=128&&(!sample||r+g+b>60);
+     const weights=new Map();
+     for(let y=0;y<15;y++){
+       const j=(((p>>8)*15-y0)+y)*N+(p&255)*15;
+       for(let k=j;k<j+15;k++){
+         const id=face[k];
+         if(!id)continue;
+         const i=(id>>3)-2,w=id&7;
+         if(valid)areas[i*3+5-w]++;
+         weights.set(i,(weights.get(i)||0)+w);total++;
        }
-       for(const [i,w] of weights)cols[i].push(p,w/1125);
      }
-     totals[p]=total?1125:0;
+     hits[p]=total;
+     // 背景にはみ出した面は配色に使わず、色の確定後に表示だけに加える。
+     for(const [i,w] of weights){
+       if(valid)cols[i].push(p,w/1125);
+       else spill.push(p,i,w);
+     }
+     totals[p]=valid&&total?1125:0;
      for(let j=0;j<3;j++)background[3*p+j]=5*(225-total)*sky[j];
    }
    report('配色を計算中',.4+.05*(y0+H)/N);
@@ -423,6 +428,10 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,report,plan},candle,
  out.colors=fit(cols,target,candle.palette,6,report,background,totals,out.timings,plan);
  const drawStart=performance.now();
  // refine が background に最終色の加重和を残す。空も含め分母は 225×5。
+ for(let j=0;j<spill.length;j+=3){
+   const rgb=candle.palette[out.colors[spill[j+1]]];
+   for(let c=0;c<3;c++)background[3*spill[j]+c]+=spill[j+2]*rgb[c];
+ }
  out.box=Float32Array.from(background,v=>v/1125);
  out.timings.draw=performance.now()-drawStart;
  Object.assign(out,{radius,min,max,range,boxMs:performance.now()-start});

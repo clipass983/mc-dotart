@@ -325,12 +325,13 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
 
 // [A; W HA]の疎な列。Hは被覆した近傍で割ってある
 // 各列は1束。画素番号と、その画素での可視面積の割合を交互に格納する
-function fit(grid,m,target,pal,s,W,passes,rounds,report,sky=null,plan){
+function fit(grid,m,target,pal,s,W,passes,rounds,report,sky=null,plan,mask){
   const background=new Int32Array(P*3);
   const totals=new Uint16Array(P);
   const cols=Array.from({length:m},()=>[]), valid=new Uint8Array(P);
   for(let p=0;p<P;p++){
     if(!(p&4095))report('配色を計算中',.4+.05*p/P);
+    if(mask&&!mask[p])continue;
     const counts=new Map();
     let total=0;
     for(let y=0;y<s;y++){
@@ -579,16 +580,18 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan,report},candle,
  }
  const sky=boxSky,target=new Float32Array(P*3);
  const areas=new Uint32Array(points.length*3);
+ const hits=out.boxHits=new Uint8Array(P),mask=new Uint8Array(P);
  for(let p=0;p<P;p++){
    const [r,g,b,a]=pixels.subarray(4*p,4*p+4);
    target.set([r,g,b],3*p);
-   const valid=a>=128&&(!sample||r+g+b>60);
+   mask[p]=a>=128&&(!sample||r+g+b>60);
    for(let y=0;y<15;y++){
      const j=((p>>8)*15+y)*N+(p&255)*15;
      for(let k=j;k<j+15;k++){
-       if(!valid)face[k]=0;
        const id=face[k];
-       if(id)areas[((id>>3)-2)*3+5-(id&7)]++;
+       if(!id)continue;
+       hits[p]++;
+       if(mask[p])areas[((id>>3)-2)*3+5-(id&7)]++;
      }
    }
  }
@@ -612,7 +615,7 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan,report},candle,
  out.box=before;
  if(recolor){
    if(colors){out.topColors=colors;out.topPreview=preview.slice()}
-   out.colors=fit(face,points.length,target,candle.palette,15,2,2,10,report,sky,plan);
+   out.colors=fit(face,points.length,target,candle.palette,15,2,2,10,report,sky,plan,mask);
    out.box=draw(out.colors);
    if(before)out.before=before;
    let covered=0;

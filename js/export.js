@@ -68,6 +68,10 @@ async function schem({points,colors,sizes},model,version){
     ['Version',NBT.int,2],['DataVersion',NBT.int,version.data],
     ['Width',NBT.short,b.w],['Height',NBT.short,b.h],['Length',NBT.short,b.l],
     ['Offset',NBT.intArray,[b.x0,b.y0,b.z0]],
+    // WorldEdit は Offset を領域の最小座標とし、そこから WEOffset を引いて原点を求める。
+    ['Metadata',NBT.compound,[
+      ['WEOffsetX',NBT.int,b.x0],['WEOffsetY',NBT.int,b.y0],['WEOffsetZ',NBT.int,b.z0]
+    ]],
     ['PaletteMax',NBT.int,states.length+1],['Palette',NBT.compound,palette],
     ['BlockData',7,data]
   ]));

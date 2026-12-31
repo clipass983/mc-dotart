@@ -33,10 +33,11 @@ function view(original){
     ctx.putImageData(img,0,0);
   }
   else{
-    const img=new ImageData(256,256),src=result.preview,box=result.boxImage;
+    const img=new ImageData(256,256),hits=result.boxHits,box=result.boxImage;
     for(let i=0;i<65536;i++){
-      const a=src[4*i+3]/255;
-      for(let c=0;c<3;c++)img.data[4*i+c]=box[3*i+c]*a+bg[c]*(1-a);
+      // 箱描画は空色を合成済み。隙間に相当する分だけ背景色を差し替える。
+      const gap=(225-hits[i])/225;
+      for(let c=0;c<3;c++)img.data[4*i+c]=box[3*i+c]+(bg[c]-boxSky[c])*gap;
       img.data[4*i+3]=255;
     }
     ctx.putImageData(img,0,0);
@@ -47,15 +48,18 @@ $('output').onclick=()=>{solid=false;view(false)};
 $('solid').onclick=()=>{solid=true;view(false)};
 // 立体表示。点を画素に打つだけなので20万点でも軽い
 function drawSolid(){
+  if(!result)return;
   const img=new ImageData(256,256),zbuf=new Float32Array(65536).fill(-1e9);
   for(let i=0;i<65536;i++){img.data.set(bg,4*i);img.data[4*i+3]=255}
   const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(solidPitch),sp=Math.sin(solidPitch);
-  let r=1;
-  for(const p of result.points)r=Math.max(r,Math.abs(pointX(p)),Math.abs(pointZ(p)),depthOf(p)/2);
+  // 外接直方体の中心を回転軸にし、どの角度でもリセット時に全点を収める。
+  const {x0,y0,z0,w,h,l}=result.box;
+  const cx=x0+(w-1)/2,cy0=y0+(h-1)/2,cz=z0+(l-1)/2;
+  const r=Math.max(1,Math.hypot(w-1,h-1,l-1)/2);
   const scale=120/r*zoom;
   for(let i=0;i<result.points.length;i++){
     const p=result.points[i];
-    const x=pointX(p),z=pointZ(p),y=-depthOf(p)+200;
+    const x=pointX(p)-cx,z=pointZ(p)-cz,y=-depthOf(p)-cy0;
     const a=x*cy-z*sy,b=x*sy+z*cy;
     const sx=Math.round(128+panX+a*scale),syy=Math.round(128+panY-(y*cp-b*sp)*scale),d=y*sp+b*cp;
     if(sx<0||sx>255||syy<0||syy>255)continue;
@@ -220,22 +224,23 @@ function convert(){
     if(data.phase){statusText.textContent=data.phase;return}
     worker?.terminate();spinner.hidden=true;
     if(!data.points?.length)return fail(data.error||'配置できません。高さや画角を確認してください。');
-    result={...data,box:bounds(data.points),boxImage:data.boxImage||Uint8ClampedArray.from(data.box)};
+    result={...data,box:bounds(data.points),boxImage:data.boxImage||data.box};
     view(showSource);update();
   }
   timer=setTimeout(async()=>{
     if(id!==revision)return;
     if(sample&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
       try{
-        const buf=await (await fetch('assets/sample.bin?v=8')).arrayBuffer();
+        const buf=await (await fetch('assets/sample.bin?v=9')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
-        if(buf.byteLength===12+count*6+458752)return finish({
+        if(buf.byteLength===12+count*6+458752+65536)return finish({
           coverage:head.getFloat64(0,true),
           points:new Uint32Array(buf,12,count),
           colors:new Uint8Array(buf,12+count*4,count),
           sizes:new Uint8Array(buf,12+count*5,count),
           preview:new Uint8ClampedArray(buf,12+count*6,262144),
-          boxImage:new Uint8ClampedArray(buf,12+count*6+262144,196608)
+          boxImage:new Uint8ClampedArray(buf,12+count*6+262144,196608),
+          boxHits:new Uint8Array(buf,12+count*6+458752,65536)
         });
       }catch{} // キャッシュがなければその場で計算する
     }
