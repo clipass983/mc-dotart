@@ -7,7 +7,7 @@ const input=source.getContext('2d',{willReadFrequently:true});
 const statusText=$('status'),download=$('download'),spinner=$('spinner');
 let bg=[189,215,245];
 let sample=true,result,worker,timer,revision=0,showSource=false,imageState='loading',solid=false,yaw=.6,solidPitch=.5,zoom=1,panX=0,panY=0;
-const labels=['配置数','描画距離','半径','高さ','被覆率'];
+const labels=['配置数','描画距離','半径','高さ','天面被覆率'];
 function stats(values=[]){
   $('stats').replaceChildren(...labels.map((name,i)=>{
     const cell=document.createElement('div'),value=document.createElement('strong');
@@ -112,53 +112,88 @@ $('zoomIn').onclick=()=>{zoom=Math.min(8,zoom*1.3);drawSolid()};
 $('zoomOut').onclick=()=>{zoom=Math.max(.3,zoom/1.3);drawSolid()};
 $('zoomReset').onclick=resetSolid;
 canvas.ondblclick=()=>{if(solid)resetSolid()};
-const coords=()=>['x','y','z'].map(id=>$(id).valueAsNumber);
+// 相対出力の原点は床の3上。目線の端数は投影時にだけ加える。
+const standing=()=>$('glass').checked;
+const coords=()=>[$('x').valueAsNumber,$('y').valueAsNumber+(standing()?3:0),$('z').valueAsNumber];
+function placement(){
+  const [,y]=coords(),v=version(),bottom=$('bottom').valueAsNumber;
+  const eyeOffset=standing()?-.38:0,maxDrop=y-bottom,minDrop=Math.max(1,y-v.top);
+  const farDepth=Math.min(400,Math.floor(maxDrop+eyeOffset));
+  $('bottom').min=v.bottom;
+  $('bottom').max=v.top;
+  $('yLabel').textContent=standing()?'床ブロックY':'視点Y';
+  $('positionNote').textContent=standing()?'床の中央で直立します。目線は床ブロックY＋約2.62です。':'飛行時の目の高さを入力します。視点は建築上限より上でも構いません。';
+  $('floorOptions').hidden=!standing();
+  $('method').hidden=!(farDepth<=300&&+$('budget').value>=100000&&+$('budget').value<150000);
+  let error='';
+  if(!$('bottom').validity.valid)error='下限Yは '+v.bottom+'〜'+v.top+' の整数で指定してください。';
+  else if(!Number.isSafeInteger(y))error='高さを整数で入力してください。';
+  else if(standing()&&(y-3>v.top||y-3<v.bottom))error='床ブロックYは '+v.bottom+'〜'+v.top+' にしてください。';
+  else if(farDepth<80)error='下限まで '+(maxDrop+eyeOffset).toFixed(2)+'。計算には80以上必要です。高さを上げるか下限を下げてください。';
+  else if(minDrop>511)error='視点が高すぎます。建築上限に近づけてください。';
+  $('depthNote').textContent=error||('目線Y '+(y+eyeOffset).toFixed(2)+' ／ 下限まで '+(maxDrop+eyeOffset).toFixed(2)+' ／ 探索上限 '+farDepth);
+  if(standing()){
+    const rad=Math.PI/180,t=Math.tan(+$('fov').value*rad/2),p=+$('pitch').value*rad;
+    // 床の下面と視錐台の交点。最も遠い辺で外枠の入り込みを調べる。
+    const reach=2.62*(Math.cos(p)+t*Math.sin(p))/(Math.sin(p)-t*Math.cos(p));
+    $('floorNote').textContent=(format==='datapack'?'ZIPに床を含めます。':'相対出力はろうそくのみ。原点の3下に床を別途置いてください。')+
+      (reach>+$('width').value/2?'この角度では床の端が画面に入ります。':'')+'ガラスの模様や継ぎ目は絵に重なります。プレビューには含みません。';
+  }
+  return {y,eyeOffset,maxDrop,minDrop,farDepth,error};
+}
 let format='datapack',saving=false,saveError='';
 function update(){
   const angle=+$('pitch').value;
   $('pitchNote').textContent=angle===85?'85°が推奨です':angle===90?'90°では中央に十字が出ます':'85°が推奨です（現在'+angle+'°）';
-  const zip=format==='datapack',v=version();
-  $('zipHelp').hidden=!zip;
+  const zip=format==='datapack',v=version(),config=placement();
+  $('heightNote').textContent='このバージョンで置ける高さ: Y '+v.bottom+' 〜 '+v.top;
   $('relative').hidden=zip;
-  $('relative').textContent=(format==='schem'?'WorldEditで読み込み、貼り付けます。':'Litematicaで読み込み、配置します。')+'視点を原点とした相対配置です。';
-  $('guide').textContent=zip?'ZIPを展開せずワールドの datapacks に入れ、/reload 後に飛行中に移動してください。':'読み込み時は原点と貼り付け先の高さを確認してください。';
+  $('relative').textContent=(format==='schem'?'WorldEditで読み込み、貼り付けます。':'Litematicaで読み込み、配置します。')+(standing()?'原点は床の3上です。':'原点は視点です。');
+  $('guide').textContent=standing()?'南向き（ヨー0°）、ピッチ'+angle+'°、縦画角'+$('fov').value+'°。床が完成してから中央に立ってください。':zip?'ZIPを展開せずワールドの datapacks に入れ、/reload 後に飛行中に移動してください。':'読み込み時は原点と貼り付け先の高さを確認してください。';
   $('tp').textContent='';
+  $('materials').textContent='';
   const issue=zip?'':nbtError(result?.box);
-  let error='';
+  let error=config.error;
   if(result){
     const [x,y,z]=coords(),b=result.box;
-    const min=v.bottom-b.y0,max=v.top-b.y0-b.h+1;
+    const min=$('bottom').valueAsNumber-b.y0,max=v.top-b.y0-b.h+1;
     if(![x,y,z].every(Number.isSafeInteger)||Math.max(Math.abs(x),Math.abs(z))>29999000){
       error='座標を整数で入力してください。X・Zは±29,999,000以内です。';
       stats();
     }else{
       const g=geometry(result.points,x,y,z);
+      $('materials').textContent='ろうそく計 '+result.sizes.reduce((total,n)=>total+n,0).toLocaleString('ja-JP')+' 本 ／ 配置Y '+g.min+'〜'+g.max+(standing()?' ／ ガラス '+($('width').value**2)+' 枚':'');
+      if(standing())$('depthNote').textContent+='。中央 X '+(x+.5)+' / Z '+(z+.5)+'、足元Y '+(y-2)+'。南向き、ピッチ '+angle+'°。';
       stats([result.points.length.toLocaleString('en-US'),g.chunks+' ch',g.radius,g.height,(100*result.coverage).toFixed(2)+'%']);
-      if(min>max)error='配置の高さ'+b.h+'が上限'+(v.top-v.bottom+1)+'を超えています（'+(b.h-(v.top-v.bottom+1))+'オーバー）。下のボタンで直せます。';
+      if(min>max)error='配置の高さ '+b.h+' が利用可能な高さ '+(v.top-$('bottom').valueAsNumber+1)+' を超えています。';
       else if(y<min||y>max)error='視点Yは '+min+'〜'+max+' にしてください。';
-      else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 '+$('pitch').value;
+      else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y+config.eyeOffset-1.62).toFixed(2)+' '+(z+.5)+' 0 '+$('pitch').value;
     }
     statusText.textContent=(error?'収まりません':'')||issue||saveError||(result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み');
   }
+  $('zipHelp').hidden=!zip||!result||!!error;
   statusText.classList.toggle('done',!!result&&!error&&!issue&&!saveError);
   $('imageError').textContent=imageState==='failed'?statusText.textContent:'';
   $('notice').textContent=[error,issue,saveError,saving?'保存中…':''].filter(Boolean).join(' ');
+  $('floorHelp').hidden=!standing();
   const fix=$('fixTools');
   fix.replaceChildren();
-  if(result&&error.includes('オーバー')){
-    const add=(label,apply)=>{
-      const b=document.createElement('button');
-      b.type='button';b.textContent=label;
-      b.onclick=()=>{apply();convert()};
-      fix.append(b);
+  if(config.error){
+    const add=(label,id,value)=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=label;
+      button.onclick=()=>{$(id).value=value;convert()};
+      fix.append(button);
     };
-    if(+$('pitch').value!==85)add('角度を85°に戻す',()=>{$('pitch').value=$('pitchRange').value=85});
-    if(version().top-version().bottom+1<384)add('バージョンを1.21.1にする',()=>{
-      $('version').value='1.21.1'});
-    if(+$('fov').value<60)add('縦画角を10°上げる',()=>{
-      $('fov').value=$('angle').value=Math.min(70,+$('fov').value+10)});
-    if(+$('budget').value>50000)add('上限を半分にする',()=>{
-      $('budget').value=$('amount').value=Math.max(1000,Math.floor(+$('budget').value/2000)*1000)});
+    const bottom=$('bottom').valueAsNumber;
+    if(!$('bottom').validity.valid)add('下限Yを '+v.bottom+' にする','bottom',v.bottom);
+    else{
+      const y=Math.max(standing()?200:350,bottom+(standing()?78:80));
+      if(!standing()||y<=v.top)add((standing()?'床':'視点')+'Yを '+y+' にする','y',y);
+      const low=Math.floor(config.y+config.eyeOffset-80);
+      if(low>=v.bottom&&low<bottom)add('下限Yを '+low+' にする','bottom',low);
+    }
   }
   fix.hidden=!fix.children.length;
   download.disabled=saving||!result||!!error||!!issue;
@@ -168,26 +203,27 @@ function fail(message){
   result=null;drag=null;stats();statusText.textContent=message;update();
 }
 function convert(){
-  if(imageState!=='ready')return;
+  clearTimeout(inputTimer);
+  if(imageState!=='ready')return update();
   const id=++revision;
   worker?.terminate();clearTimeout(timer);
   saveError='';
   fail('計算中');spinner.hidden=false;view(false);
   if(!$('budget').validity.valid||!$('fov').validity.valid||!$('pitch').validity.valid)return fail('設定値を確認');
   const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value;
+  const {farDepth,eyeOffset,maxDrop,minDrop,error}=placement();
+  if(error)return fail('高さを確認');
   function finish(data){
     if(id!==revision)return;
     if(data.phase){statusText.textContent=data.phase;return}
     worker?.terminate();spinner.hidden=true;
-    if(!data.points?.length)return fail(data.error||'配置できません');
+    if(!data.points?.length)return fail(data.error||'配置できません。高さや画角を確認してください。');
     result={...data,box:bounds(data.points),boxImage:data.boxImage||Uint8ClampedArray.from(data.box)};
-    const v=version(),b=result.box;
-    const min=v.bottom-b.y0,max=v.top-b.y0-b.h+1;
-    if(min<=max)$('y').value=Math.min(max,Math.max(min,+$('y').value||min));
     view(showSource);update();
   }
   timer=setTimeout(async()=>{
-    if(sample && budget===200000 && fov===44 && pitch===85){
+    if(id!==revision)return;
+    if(sample&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
       try{
         const buf=await (await fetch('assets/sample.bin?v=6')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
@@ -206,17 +242,26 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('計算エラー')};
-      worker.postMessage({budget,fov,pitch,sample,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({budget,fov,pitch,farDepth,eyeOffset,minDrop,maxDrop,sample,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }
 let inputTimer;
-for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']]){
-  $(a).oninput=()=>{$(b).value=$(a).value;clearTimeout(inputTimer);inputTimer=setTimeout(convert,800)};
-  $(b).oninput=()=>{$(a).value=$(b).value};
-  $(b).onchange=convert;
+function queueConversion(){
+  ++revision;
+  worker?.terminate();
+  clearTimeout(timer);
+  clearTimeout(inputTimer);
+  fail('入力待ち');
+  view(true);
+  inputTimer=setTimeout(convert,800);
 }
-for(const id of ['x','y','z'])$(id).oninput=settingsChanged;
+for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']]){
+  $(a).oninput=()=>{$(b).value=$(a).value;queueConversion()};
+  $(b).oninput=()=>{$(a).value=$(b).value;queueConversion()};
+}
+for(const id of ['x','z'])$(id).oninput=settingsChanged;
+for(const id of ['y','bottom'])$(id).oninput=()=>{queueConversion()};
 $('settings').onsubmit=e=>e.preventDefault();
 function imageFailed(){
   imageState='failed';
@@ -270,7 +315,27 @@ for(const v of versions){
 }
 const version=()=>versions.find(v=>v.name===$('version').value);
 function settingsChanged(){saveError='';update()}
-$('version').onchange=settingsChanged;
+let flyingY=350,floorY=200,flyingBottom=-64,floorBottom=0;
+$('glass').onchange=()=>{
+  if(standing()){
+    flyingY=$('y').value;
+    flyingBottom=$('bottom').value;
+    $('bottom').value=Math.max(version().bottom,floorBottom);
+    $('y').value=floorY;
+  }else{
+    floorY=$('y').value;
+    floorBottom=$('bottom').value;
+    $('bottom').value=Math.max(version().bottom,flyingBottom);
+    $('y').value=flyingY;
+  }
+  convert();
+};
+$('width').onchange=settingsChanged;
+$('version').onchange=()=>{
+  const b=$('bottom');
+  if(b.valueAsNumber<version().bottom)b.value=version().bottom;
+  convert();
+};
 download.lastChild.textContent='データパックをダウンロード';
 for(const b of document.querySelectorAll('#format button'))
   b.onclick=()=>{
@@ -284,7 +349,7 @@ download.onclick=async()=>{
   const fmt=format,data=result,position=coords(),v=version();
   saving=true;saveError='';update();
   try{
-    const blob=fmt==='datapack'?datapack(data,candle,...position,v)
+    const blob=fmt==='datapack'?datapack(data,candle,...position,v,standing()?+$('width').value:0)
       :fmt==='schem'?await schem(data,candle,v)
       :await litematic(data,candle,v);
     const link=document.createElement('a');
@@ -296,20 +361,17 @@ download.onclick=async()=>{
     saveError=fmt+' の保存に失敗しました。'+(error.message||String(error));
   }finally{saving=false;update()}
 };
-$('copyTp').onclick=async()=>{
-  const text=$('tp').textContent;
+for(const b of document.querySelectorAll('.copyBtn'))b.onclick=async()=>{
+  const text=$(b.dataset.copy).textContent;
   if(!text)return;
-  try{await navigator.clipboard.writeText(text);$('copyTp').textContent='コピーしました'}
-  catch{$('copyTp').textContent='コピーできませんでした'}
-  setTimeout(()=>$('copyTp').textContent='/tpをコピー',2000);
+  try{await navigator.clipboard.writeText(text);b.textContent='コピーしました'}
+  catch{b.textContent='失敗'}
+  setTimeout(()=>b.textContent='コピー',2000);
 };
 $('thumb').onload=loaded;
 $('thumb').onerror=imageFailed;
 update();
-if($('thumb').complete){
-  if($('thumb').naturalWidth)loaded();
-  else imageFailed();
-}
+if($('thumb').complete&&$('thumb').naturalWidth)loaded();
 
 function setBg(hex){
   bg=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));

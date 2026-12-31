@@ -37,12 +37,17 @@ function geometry(points,x,y,z){
   }
   return {radius:Math.ceil(Math.sqrt(radius)),height:high-low+1,chunks:Math.ceil(chunks)+1,min:y-high,max:y-low};
 }
-function datapack({points,colors,sizes},model,x,y,z,version){
+function datapack({points,colors,sizes},model,x,y,z,version,glassWidth=0){
   const files=[['pack.mcmeta',JSON.stringify({pack:{pack_format:version.pack,description:'mc-dotart'}})]];
   const states=[];
   for(let i=0;i<model.palette.length;i++)for(let k=1;k<=4;k++)states.push(model.state(i,k));
   const root='data/dotart/'+(version.pack>=48?'function':'functions')+'/';
-  files.push([root+'build.mcfunction','function dotart:part0\n']);
+  let build='function dotart:part0\n';
+  if(glassWidth){
+    const r=(glassWidth-1)/2;
+    build='fill '+(x-r)+' '+(y-3)+' '+(z-r)+' '+(x+r)+' '+(y-3)+' '+(z+r)+' minecraft:glass\n'+build;
+  }
+  files.push([root+'build.mcfunction',build]);
   for(let i=0;i<points.length;){
     const part=i/4096,lines=[];
     for(const end=Math.min(i+4096,points.length);i<end;i++){

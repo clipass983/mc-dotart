@@ -1,8 +1,8 @@
 const P=65536;
-function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true},model){
+function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1},model){
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const tilted=mixed||pitch!==90, sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
-  const near=budget<=50000?40:60,passes=2,rounds=10,loss=0,far=400;
+  const near=budget<=50000?40:60,passes=2,rounds=10,loss=0,far=Math.min(400,Math.max(80,farDepth||400));
   const res=15,smoothWeight=2;
   const start=performance.now(), {shape,maxHeight}=model.projection(mixed?4:k), pal=model.palette;
   const fg=new Uint8Array(P), target=new Float32Array(P*3);
@@ -45,8 +45,9 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true},
   // d は目からブロック底までの鉛直差。光軸方向の距離で候補を分ける。
   const layers=[], rows=[];
   if(tilted){
-    for(let d=1;d<512;d++)for(let z=-511;z<512;z++){
-      const D=d*sin+z*cos, v=d*cos-z*sin;
+    for(let d=Math.max(1,minDrop);d<=Math.min(511,maxDrop);d++)for(let z=-511;z<512;z++){
+      // ブロック座標は整数のまま、投影だけ立ち目線に補正する。
+      const a=d+eyeOffset,D=a*sin+z*cos, v=a*cos-z*sin;
       if(D<near||D>=far+1||Math.abs(v)>D*128/focal+1)continue;
       (layers[Math.floor(D)]??=[]).push([d,z,D]);
     }
@@ -58,7 +59,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true},
       const lines=rowSet[count]=[];
       const F=focal*sub, mid=n/2-.5;
       for(const [tx,tz,h] of model.shapes[count-1]){
-        const a=d-h/16,b=z+tz/16-.5,r=model.halfWidth/16;
+        const a=d+eyeOffset-h/16,b=z+tz/16-.5,r=model.halfWidth/16;
         const row=u=>Math.ceil(mid+F*(a*cos-u*sin)/(a*sin+u*cos));
         for(let y=Math.max(0,row(b+r)),end=Math.min(n,row(b-r));y<end;y++){
           const scale=(F*sin+(y-mid)*cos)/a;
@@ -242,7 +243,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true},
     for(let j=0;j<grid.length;j++)grid[j]=index[grid[j]];
     result.topGrid=grid;
   }
-  if(shade)renderBoxes(result,{pixels,fov,pitch,sample},model,true);
+  if(shade)renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset},model,true);
   return result;
 }
 
@@ -444,13 +445,13 @@ function refine(cols,colors,target,pal,totals,passes,report,background){
 }
 
 // 同じ配置で箱モデルの配色前後を比較。face の下位3ビットは陰影×5。
-function renderBoxes(out,{pixels,fov,pitch,sample},candle,recolor){
+function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset},candle,recolor){
  const start=performance.now(),{points,sizes,colors,preview}=out;
  const N=3840,F=1920/Math.tan(fov*Math.PI/360),s=Math.sin(pitch*Math.PI/180),c=Math.cos(pitch*Math.PI/180)
  const depth=new Float64Array(N*N).fill(Infinity), face=new Int32Array(N*N)
  let radius=0,min=Infinity,max=0,range=0
  for(let i=0;i<points.length;i++){
-   const p=points[i],x=pointX(p),z=pointZ(p),d=depthOf(p)
+   const p=points[i],x=pointX(p),z=pointZ(p),d=depthOf(p)+eyeOffset
    radius=Math.max(radius,Math.hypot(x,z));min=Math.min(min,d);max=Math.max(max,d)
    range=Math.max(range,Math.hypot(x,z,d))
    for(const [tx,tz,h] of candle.shapes[(sizes?.[i]??4)-1]){

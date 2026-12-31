@@ -1,8 +1,12 @@
 const P=65536;
-function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true},model){
+function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1},model){
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
-  const near=budget<=50000?40:budget<=100000?60:64, far=400;
+  // 浅い配置では最後に光軸距離30まで使う。10万帯は主走査も手前に寄せる。
+  const shallow=farDepth<=300,closest=shallow?30:40;
+  const near=shallow&&budget>=100000&&budget<150000?48:
+    budget<=50000?40:budget<=100000?60:64;
+  const far=Math.min(400,Math.max(80,farDepth||400));
   const res=15;
   const start=performance.now(), {shape}=model.projection(mixed?4:k);
   const fg=new Uint8Array(P);
@@ -29,9 +33,10 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true},model){
   // d は目からブロック底までの鉛直差。光軸方向の距離で候補を分ける。
   const layers=[];
   {
-    for(let d=1;d<512;d++)for(let z=-511;z<512;z++){
-      const D=d*sin+z*cos, v=d*cos-z*sin;
-      if(D<40||D>=far+1||Math.abs(v)>D*128/focal+1)continue;
+    for(let d=Math.max(1,minDrop);d<=Math.min(511,maxDrop);d++)for(let z=-511;z<512;z++){
+      // ブロック座標は整数のまま、投影だけ立ち目線に補正する。
+      const a=d+eyeOffset,D=a*sin+z*cos, v=a*cos-z*sin;
+      if(D<closest||D>=far+1||Math.abs(v)>D*128/focal+1)continue;
       (layers[Math.floor(D)]??=[]).push([d,z,D]);
     }
   }
@@ -45,7 +50,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true},model){
       const lines=rowSet[count];lines.length=0;
       const F=focal*sub, mid=n/2-.5;
       for(const [tx,tz,h] of model.shapes[count-1]){
-        const a=d-h/16,b=z+tz/16-.5,r=model.halfWidth/16;
+        const a=d+eyeOffset-h/16,b=z+tz/16-.5,r=model.halfWidth/16;
         const row=u=>Math.ceil(mid+F*(a*cos-u*sin)/(a*sin+u*cos));
         for(let y=Math.max(0,row(b+r)),end=Math.min(n,row(b-r));y<end;y++){
           const scale=(F*sin+(y-mid)*cos)/a;
@@ -69,17 +74,19 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true},model){
   const counts=new Uint16Array(grid.length);
   const used=new Set();
   // [探索する最遠層, 新しく覆う標本数の下限]。最後だけ近距離を解禁する。
-  const phases=[[90,130],[115,75],[145,38],[170,16],[210,5],[far,1],[near-1,1]];
+  const phases=[[90,130],[115,75],[145,38],[170,16],[210,5],[far,1],[near-1,1]].filter(([d])=>d>=40);
   for(const [phase,[limitD,threshold]] of phases.entries()){
-    const first=limitD<near?40:near;
+    const first=limitD<near?closest:near;
     for(let depth=first;depth<=limitD && points.length<budget*1.6;depth++){
       if((depth-first)%32===0){
 
         report('配置を計算中',.4*(phase+(depth-first)/(limitD-first+1))/phases.length);
       }
-      for(const [d,z,D] of layers[depth]||[]){
+      // 予算に余裕がある場合、穴埋めには投影の小さい遠い束を先に試す。
+      const plane=shallow&&budget>=150000&&limitD<near?limitD+first-depth:depth;
+      for(const [d,z,D] of layers[plane]||[]){
         let lines;
-        const scale=sub*focal/D,cy=n/2+scale*(d*cos-z*sin);
+        const scale=sub*focal/D,cy=n/2+scale*((d+eyeOffset)*cos-z*sin);
         // ろうそく端の中心からのずれは水平0.1875、鉛直0.375以下。
         const radius=1+sub*focal*(.43+.43*(128/focal+1/D))/(D-.43);
         const limit=Math.ceil(D*128/focal+1);
@@ -156,7 +163,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true},model){
   // 天面は近い順に最初の色だけを記録。配置時の領域を再利用する。
   const front=grid.fill(0);
   const sorted=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
-  renderBoxes(result,{pixels,fov,pitch,sample,report},model,counts.buffer);
+  renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset,report},model,counts.buffer);
   const preview=result.preview=new Uint8ClampedArray(P*4);
   for(let t=sorted.length-1;t>=0;t--){
     const i=sorted[t],id=result.colors[i]+1;
@@ -358,7 +365,7 @@ function refine(cols,colors,target,pal,totals,passes,report,background,buffer){
 }
 
 // 箱の前面を深度比較し、可視部分だけで配色する。face の下位3ビットは陰影×5。
-function renderBoxes(out,{pixels,fov,pitch,sample,report},candle,buffer){
+function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,report},candle,buffer){
  const start=performance.now(),{points,sizes}=out;
  const N=3840,F=1920/Math.tan(fov*Math.PI/360),s=Math.sin(pitch*Math.PI/180),c=Math.cos(pitch*Math.PI/180)
  // 16画素行ずつ処理。深度と面番号を配置時の counts 領域に重ねる。
@@ -371,7 +378,7 @@ function renderBoxes(out,{pixels,fov,pitch,sample,report},candle,buffer){
  for(let y0=0;y0<N;y0+=H){
    depth.fill(Infinity);face.fill(0);
    for(let i=0;i<points.length;i++){
-     const p=points[i],x=pointX(p),z=pointZ(p),d=depthOf(p)
+     const p=points[i],x=pointX(p),z=pointZ(p),d=depthOf(p)+eyeOffset
      if(!y0){
        radius=Math.max(radius,Math.hypot(x,z));min=Math.min(min,d);max=Math.max(max,d)
        range=Math.max(range,Math.hypot(x,z,d))
