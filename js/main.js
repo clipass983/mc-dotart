@@ -124,11 +124,25 @@ $('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};
 $('drop').ondragleave=()=>$('drop').classList.remove('drag');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load(e.dataTransfer.files[0])};
-download.onclick=()=>{
-  const link=document.createElement('a');
-  link.href=URL.createObjectURL(datapack(result,candle,k,...coords()));
-  link.download='mc-dotart.zip';document.body.append(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+let format='datapack';
+for(const b of document.querySelectorAll('#format button'))
+  b.onclick=()=>{
+    format=b.dataset.fmt;
+    for(const o of document.querySelectorAll('#format button'))
+      o.setAttribute('aria-pressed',o===b);
+  };
+download.onclick=async()=>{
+  download.disabled=true;
+  try{
+    const blob=format==='datapack'?datapack(result,candle,k,...coords())
+      :format==='schem'?await schem(result,candle,k)
+      :await litematic(result,candle,k);
+    const link=document.createElement('a');
+    link.href=URL.createObjectURL(blob);
+    link.download='mc-dotart.'+(format==='datapack'?'zip':format);
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  }finally{download.disabled=false}
 };
 $('thumb').onload=loaded;
 $('thumb').onerror=()=>fail('画像を読み込めません');

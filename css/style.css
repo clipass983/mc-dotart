@@ -61,3 +61,7 @@ code{color:#252d28}
 #spinner[hidden]{display:none}
 #spinner i{width:34px;height:34px;border:3px solid #c9d2cc;border-top-color:#16834d;border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+
+#format{display:flex;gap:6px}
+#format button{padding:4px 10px;border:1px solid #b3bcb7;background:#fff;cursor:pointer;font:inherit}
+#format button[aria-pressed="true"]{background:#16834d;color:#fff;border-color:#16834d}
