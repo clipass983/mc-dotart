@@ -97,10 +97,9 @@ function optimize({pixels,budget,k,fov,sample},model){
       }
     }
     covered+=count;
-    // Uncovered samples show the daytime sky, as in game. Do not
-    // normalize by covered count alone; that hides the gaps.
-    const sky=[189,215,245],gap=225-count;
-    preview.set([(r+sky[0]*gap)/225,(g+sky[1]*gap)/225,(b+sky[2]*gap)/225,255],4*i);
+    // Alpha carries the covered fraction; the page composites the
+    // gaps over the chosen background, as the sky shows in game.
+    if(count)preview.set([r/count,g/count,b/count,255*count/225],4*i);
   }
   return {points:Uint32Array.from(points),colors,preview,coverage:covered/225/area,ms:performance.now()-start};
 }

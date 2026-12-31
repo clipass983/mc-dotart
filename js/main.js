@@ -4,7 +4,8 @@ const ctx=document.querySelector('canvas').getContext('2d');
 const source=document.createElement('canvas');
 source.width=source.height=256;
 const input=source.getContext('2d',{willReadFrequently:true});
-const statusText=$('status'),download=$('download');
+const statusText=$('status'),download=$('download'),spinner=$('spinner');
+let bg=[189,215,245];
 let k=candle.defaultVariant,sample=true,result,worker,timer,revision=0,showSource=false,ready=false;
 const labels=['ブロック数','半径','高さ','描画距離','被覆率'];
 function stats(values=[]){
@@ -18,9 +19,17 @@ function view(original){
   showSource=original;
   $('original').setAttribute('aria-pressed',original);
   $('output').setAttribute('aria-pressed',!original);
-  ctx.clearRect(0,0,256,256);
+  ctx.fillStyle=`rgb(${bg})`;ctx.fillRect(0,0,256,256);
   if(original||!result)ctx.drawImage(source,0,0);
-  else ctx.putImageData(new ImageData(result.preview,256,256),0,0);
+  else{
+    const img=new ImageData(256,256),src=result.preview;
+    for(let i=0;i<65536;i++){
+      const a=src[4*i+3]/255;
+      for(let c=0;c<3;c++)img.data[4*i+c]=src[4*i+c]*a+bg[c]*(1-a);
+      img.data[4*i+3]=255;
+    }
+    ctx.putImageData(img,0,0);
+  }
 }
 $('original').onclick=()=>view(true);
 $('output').onclick=()=>view(false);
@@ -43,26 +52,27 @@ function update(){
   download.disabled=false;
 }
 function fail(message){
+  spinner.hidden=true;
   result=null;download.disabled=true;stats();statusText.textContent=message;
 }
 function convert(){
   const id=++revision;
   worker?.terminate();clearTimeout(timer);
-  fail('計算中');view(false);update();
+  fail('計算中');spinner.hidden=false;view(false);update();
   if(!ready)return;
   if(!$('budget').validity.valid||!$('fov').validity.valid)return fail('設定値を確認');
   const budget=+$('budget').value,fov=+$('fov').value;
   function finish(data){
     if(id!==revision)return;
     if(data.phase){statusText.textContent=data.phase;return}
-    worker?.terminate();
+    worker?.terminate();spinner.hidden=true;
     if(!data.points?.length)return fail(data.error||'配置できません');
     result=data;view(showSource);update();
   }
   timer=setTimeout(async()=>{
     if(sample && budget===200000 && fov===44 && k===candle.defaultVariant){
       try{
-        const buf=await (await fetch('assets/sample.bin?v=2')).arrayBuffer();
+        const buf=await (await fetch('assets/sample.bin?v=3')).arrayBuffer();
         if(buf.byteLength===1262152)return finish({
           coverage:new DataView(buf).getFloat64(0,true),
           points:new Uint32Array(buf,8,budget),colors:new Uint8Array(buf,800008,budget),
@@ -123,3 +133,13 @@ download.onclick=()=>{
 $('thumb').onload=loaded;
 $('thumb').onerror=()=>fail('画像を読み込めません');
 if($('thumb').complete && $('thumb').naturalWidth)loaded();
+
+function setBg(hex){
+  bg=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  $('bg').value=hex;
+  document.querySelector('canvas').style.background=hex;
+  view(showSource);
+}
+$('bg').oninput=e=>setBg(e.target.value);
+for(const b of document.querySelectorAll('#bgpresets button[data-bg]'))
+  b.onclick=()=>setBg(b.dataset.bg);
