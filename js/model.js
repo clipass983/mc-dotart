@@ -1,4 +1,4 @@
-// Each variant is a set of square tops in sixteenths of a block.
+// 束ごとの天面の位置。単位は1/16ブロック
 function defineMaterial(spec){
   const variants=spec.shapes.map((_,i)=>i+1);
   function projection(k){

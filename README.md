@@ -14,8 +14,8 @@ Turn an image into a Minecraft Java Edition 1.21.1 data pack. Viewed straight do
 
 ## How it works
 
-The image fits inside 256 × 256 pixels. At each candidate position the worker projects individual square tops in perspective. It greedily selects the greatest increase in foreground coverage using 8 × 8 samples per pixel. Nearer tops hide farther ones. Visible shares determine each block's contribution to the image.
+The image fits inside 256 × 256 pixels. At each candidate position the worker projects individual square tops in perspective. It greedily selects candidates by foreground coverage gain using 15 × 15 samples per pixel. Samples near the center axes, the diagonals and the 1:2 lines get extra weight until their strip reaches a target coverage, which thins the lattice lines. Nearer tops hide farther ones. Visible shares determine each block's contribution to the image.
 
-Ten passes adjust the 17-color assignment to reduce both RGB error and locally smoothed error. A separate 15 × 15 render estimates coverage. Preview colors average only covered samples, so a bright pixel can still have gaps. Side faces, textures and in-game sampling can change the result. A central cross may remain visible.
+Ten passes adjust the 17-color assignment to reduce both RGB error and locally smoothed error. The preview composites the covered fraction over the chosen background color, so gaps show as background. Side faces, textures and in-game sampling can change the result. A central cross may remain visible.
 
 Material definitions live in `js/materials/`. For another square-top material, supply shapes, half-width, default variant, RGB palette and block-state mapping through `defineMaterial`. Wire it into the page and worker and keep the sample cache specific to its original settings.

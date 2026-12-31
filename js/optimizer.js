@@ -11,10 +11,10 @@ function optimize({pixels,budget,k,fov,sample},model){
   if(!area) throw Error('不透明な部分がありません');
   postMessage({phase:'配置を計算中（1/2）'});
   const focal=128/Math.tan(fov*Math.PI/360);
-  // Keep the nearest planes available even at high density.
+  // 本数が多くても近い面を使えるようにする
   const near=80;
   let sub,n,grid;
-  // Cache the projected intervals per axis. A whole depth plane reuses them.
+  // 投影した区間を軸ごとに覚えておく。同じ深さで使い回す
   const stride=4*shape.length, spans=new Int16Array(401*1024*stride);
   function reset(s,placing=false){
     sub=s; n=s*256; grid=placing ? new Uint8Array(n*n) : new Int32Array(n*n);
@@ -34,7 +34,7 @@ function optimize({pixels,budget,k,fov,sample},model){
     }
     for(let y=0;y<n;y++)for(let x=0;x<n;x++)grid[y*n+x]=fg[Math.floor(y/s)*256+Math.floor(x/s)];
   }
-  // 10 bits each for signed X,Z (biased by 512) and positive depth.
+  // X、Z（512を足す）と深さを10ビットずつ詰める
   function score(code){
     const base=(code>>>20)*1024*stride;
     let x=base+(code&1023)*stride,z=base+((code>>>10)&1023)*stride+2,gain=0;
@@ -59,8 +59,8 @@ function optimize({pixels,budget,k,fov,sample},model){
         }
     }
   }
-  // Score on the preview lattice. During placement zero means background
-  // or already covered. The two colour passes rebuild their own point IDs.
+  // 配置の判定はプレビューと同じ15×15で行う。0は背景か被覆済み。
+  // 配色の2回はそれぞれ点の番号を作り直す
   reset(15,true);
   const bands=grid, weight=10, remaining=new Float64Array(20);
   const values=Uint8Array.from({length:20},(_,id)=>
@@ -72,7 +72,7 @@ function optimize({pixels,budget,k,fov,sample},model){
     const x=Math.abs((i&255)-127.5),y=Math.abs((i>>8)-127.5);
     const a=Math.min(x,y),b=Math.max(x,y);
     const d=(b-a)/Math.SQRT2,t=Math.abs(2*a-b)/Math.sqrt(5);
-    // Resolve intersections once, in axis, diagonal, then 1:2 order.
+    // 交差する所は軸、対角、1:2の順で1つに決める
     const id=a<8 ? 2+Math.floor(a) : d<8 ? 10+Math.floor(d) : t<2 ? 18+Math.floor(t) : 1;
     if(id===1)continue;
     remaining[id]+=goal*sub*sub;
@@ -84,7 +84,7 @@ function optimize({pixels,budget,k,fov,sample},model){
   const bins=[];
   function add(g,p){if(g)(bins[g]??=[]).push(p)}
   let seed=42;
-  // Enumerate only depths whose maximum possible gain reaches this bin.
+  // その利得に届く深さだけ列挙する
   let depth=near;
   const bound=d=>weight*shape.length*Math.ceil(2*sub*focal*model.halfWidth/(16*d-maxHeight))**2;
   const points=[];
@@ -131,14 +131,13 @@ function optimize({pixels,budget,k,fov,sample},model){
       }
     }
     covered+=count;
-    // Alpha carries the covered fraction; the page composites the
-    // gaps over the chosen background, as the sky shows in game.
+    // アルファに被覆率を入れる。隙間は画面側で背景色と重ねる
     if(count)preview.set([r/count,g/count,b/count,255*count/225],4*i);
   }
   return {points:Uint32Array.from(points),colors,preview,coverage:covered/225/area,ms:performance.now()-start};
 }
 
-// Sparse columns of [A; 2HA], with H normalized on covered neighbours.
+// [A; 2HA]の疎な列。Hは被覆した近傍で割ってある
 function fit(grid,m,target,pal){
   const cols=Array.from({length:m},()=>[]), valid=new Uint8Array(P);
   for(let p=0;p<P;p++){

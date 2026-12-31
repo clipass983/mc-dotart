@@ -78,7 +78,7 @@ function convert(){
           points:new Uint32Array(buf,8,budget),colors:new Uint8Array(buf,800008,budget),
           preview:new Uint8ClampedArray(buf,1000008)
         });
-      }catch{} // Missing cache falls back to live optimization.
+      }catch{} // キャッシュがなければその場で計算する
     }
     if(id!==revision)return;
     try{
@@ -126,7 +126,7 @@ $('drop').ondragleave=()=>$('drop').classList.remove('drag');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load(e.dataTransfer.files[0])};
 let format='datapack';
 download.lastChild.textContent='データパックをダウンロード';
-// pack: datapack pack_format, data: DataVersion, litematic: format version
+// packはpack_format、dataはDataVersion、litematicは形式の版
 const versions=[
   {pack:8,data:2975,litematic:6},
   {pack:15,data:3465,litematic:6},
@@ -168,6 +168,7 @@ function setBg(hex){
     ![...document.querySelectorAll('#bgpresets button[data-bg]')]
       .some(b=>b.dataset.bg===hex));
   document.querySelector('canvas').style.background=hex;
+  $('thumb').style.background=hex;
   view(showSource);
 }
 $('bg').oninput=e=>setBg(e.target.value);

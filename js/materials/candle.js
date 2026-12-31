@@ -1,6 +1,6 @@
 const candle = defineMaterial({
   defaultVariant: 4,
-  // Center X, Z and height in sixteenths
+  // 中心のX、Zと高さ。単位は1/16ブロック
   shapes: [
     [[8,8,6]],
     [[6,8,5],[10,7,6]],

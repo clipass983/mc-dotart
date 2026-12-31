@@ -1,4 +1,4 @@
-// ZIP32, stored entries, UTF-8 paths.
+// ZIPは無圧縮で作る。パスはUTF-8
 const crcTable=Uint32Array.from({length:256},(_,v)=>{
   for(let i=0;i<8;i++)v=(v>>>1)^((v&1)?0xedb88320:0);
   return v;

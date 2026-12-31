@@ -1,4 +1,4 @@
-// .schem (Sponge v2) and .litematic export. Both are gzipped NBT.
+// .schem（Sponge v2）と.litematic。どちらもgzipしたNBT
 const NBT={byte:1,short:2,int:3,long:4,string:8,list:9,compound:10,intArray:11,longArray:12};
 function nbtWriter(){
   const chunks=[];let length=0;
