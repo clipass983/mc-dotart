@@ -30,7 +30,7 @@ function zip(files){
 function geometry(points,x,y,z){
   let radius=0,low=Infinity,high=0,chunks=0;
   for(const p of points){
-    const dx=(p&1023)-512,dz=((p>>>10)&1023)-512,d=p>>>20;
+    const dx=pointX(p),dz=pointZ(p),d=depthOf(p);
     radius=Math.max(radius,dx*dx+dz*dz);
     low=Math.min(low,d); high=Math.max(high,d);
     chunks=Math.max(chunks,Math.hypot(Math.floor((x+dx)/16)-Math.floor(x/16),Math.floor((z+dz)/16)-Math.floor(z/16)));
@@ -46,7 +46,7 @@ function datapack({points,colors},model,k,x,y,z,version){
     const part=i/4096,lines=[];
     for(const end=Math.min(i+4096,points.length);i<end;i++){
       const p=points[i];
-      lines.push('setblock '+(x+(p&1023)-512)+' '+(y-(p>>>20))+' '+(z+((p>>>10)&1023)-512)+' minecraft:'+states[colors[i]]);
+      lines.push('setblock '+(x+pointX(p))+' '+(y-depthOf(p))+' '+(z+pointZ(p))+' minecraft:'+states[colors[i]]);
     }
     lines.push(i<points.length?'schedule function dotart:part'+(part+1)+' 1t replace':'say mc-dotart complete');
     files.push([root+'part'+part+'.mcfunction',lines.join('\n')+'\n']);

@@ -6,8 +6,8 @@ source.width=source.height=256;
 const input=source.getContext('2d',{willReadFrequently:true});
 const statusText=$('status'),download=$('download'),spinner=$('spinner');
 let bg=[189,215,245];
-let k=candle.defaultVariant,sample=true,result,worker,timer,revision=0,showSource=false,ready=false;
-const labels=['ブロック数','半径','高さ','描画距離','被覆率'];
+let k=candle.defaultVariant,sample=true,result,worker,timer,revision=0,showSource=false,imageState='loading',solid=false,yaw=.6,pitch=.5;
+const labels=['配置数','描画距離','半径','高さ','被覆率'];
 function stats(values=[]){
   $('stats').replaceChildren(...labels.map((name,i)=>{
     const cell=document.createElement('div'),value=document.createElement('strong');
@@ -17,8 +17,10 @@ function stats(values=[]){
 }
 function view(original){
   showSource=original;
-  $('original').setAttribute('aria-pressed',original);
-  $('output').setAttribute('aria-pressed',!original);
+  $('original').setAttribute('aria-pressed',original&&!solid);
+  $('output').setAttribute('aria-pressed',!original&&!solid);
+  $('solid').setAttribute('aria-pressed',solid);
+  if(solid&&result)return drawSolid();
   if(original||!result){
     const img=input.getImageData(0,0,256,256);
     for(let i=0;i<65536;i++){
@@ -38,35 +40,84 @@ function view(original){
     ctx.putImageData(img,0,0);
   }
 }
-$('original').onclick=()=>view(true);
-$('output').onclick=()=>view(false);
+$('original').onclick=()=>{solid=false;view(true)};
+$('output').onclick=()=>{solid=false;view(false)};
+$('solid').onclick=()=>{solid=true;view(false)};
+// 立体表示。点を画素に打つだけなので20万点でも軽い
+function drawSolid(){
+  const img=new ImageData(256,256),zbuf=new Float32Array(65536).fill(-1e9);
+  for(let i=0;i<65536;i++){img.data.set(bg,4*i);img.data[4*i+3]=255}
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  let r=1;
+  for(const p of result.points)r=Math.max(r,Math.abs(pointX(p)),Math.abs(pointZ(p)),depthOf(p)/2);
+  const scale=120/r;
+  for(let i=0;i<result.points.length;i++){
+    const p=result.points[i];
+    const x=pointX(p),z=pointZ(p),y=-depthOf(p)+200;
+    const a=x*cy-z*sy,b=x*sy+z*cy;
+    const sx=Math.round(128+a*scale),syy=Math.round(128-(y*cp-b*sp)*scale),d=y*sp+b*cp;
+    if(sx<0||sx>255||syy<0||syy>255)continue;
+    const j=syy*256+sx;
+    if(d<=zbuf[j])continue;
+    zbuf[j]=d;
+    const c=candle.palette[result.colors[i]],sh=.75+.25*Math.min(1,Math.max(0,(d/r+1)/2));
+    img.data.set([c[0]*sh,c[1]*sh,c[2]*sh,255],4*j);
+  }
+  ctx.putImageData(img,0,0);
+}
+let drag=null;
+const canvas=document.querySelector('canvas');
+canvas.style.touchAction='none';
+canvas.onpointerdown=e=>{if(solid){drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)}};
+canvas.onpointermove=e=>{
+  if(!drag||!result)return;
+  yaw+=(e.clientX-drag[0])*.01;
+  pitch=Math.max(-1.4,Math.min(1.4,pitch+(e.clientY-drag[1])*.01));
+  drag=[e.clientX,e.clientY];
+  drawSolid();
+};
+canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
 const coords=()=>['x','y','z'].map(id=>$(id).valueAsNumber);
+let format='datapack',saving=false,saveError='';
 function update(){
-  download.disabled=true;
+  const zip=format==='datapack',v=version();
+  $('zipHelp').hidden=!zip;
+  $('relative').hidden=zip;
+  $('relative').textContent=(format==='schem'?'WorldEditで読み込み、貼り付けます。':'Litematicaで読み込み、配置します。')+'視点を原点とした相対配置です。';
+  $('guide').textContent=zip?'ZIPを展開せずワールドの datapacks に入れ、/reload 後に飛行中に移動してください。':'読み込み時は原点と貼り付け先の高さを確認してください。';
   $('tp').textContent='';
-  if(!result)return;
-  const [x,y,z]=coords();
-  if(![x,y,z].every(Number.isSafeInteger)||Math.max(Math.abs(x),Math.abs(z))>29999000){
-    statusText.textContent='座標を確認';stats();return;
+  const issue=zip?'':nbtError(result?.box);
+  let error='';
+  if(result){
+    const [x,y,z]=coords(),b=result.box;
+    const min=v.bottom-b.y0,max=v.top-b.y0-b.h+1;
+    if(![x,y,z].every(Number.isSafeInteger)||Math.max(Math.abs(x),Math.abs(z))>29999000){
+      error='座標を整数で入力してください。X・Zは±29,999,000以内です。';
+      stats();
+    }else{
+      const g=geometry(result.points,x,y,z);
+      stats([result.points.length.toLocaleString('en-US'),g.chunks+' ch',g.radius,g.height,(100*result.coverage).toFixed(2)+'%']);
+      if(min>max)error='配置が高すぎるため視点を移動しても収まりません。上限や縦画角を下げてください。';
+      else if(y<min||y>max)error='視点Yは '+min+'〜'+max+' にしてください。';
+      else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 90';
+    }
+    statusText.textContent=error||issue||saveError||(result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み');
   }
-  const g=geometry(result.points,x,y,z);
-  stats([result.points.length.toLocaleString('en-US'),g.radius,g.height,g.chunks+' ch',(100*result.coverage).toFixed(2)+'%']);
-  if(g.min< -64 || g.max>319){
-    statusText.textContent='Y は '+(y-64-g.min)+'〜'+(y+319-g.max);return;
-  }
-  $('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 90';
-  statusText.textContent=result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み';
-  download.disabled=false;
+  statusText.classList.toggle('done',!!result&&!error&&!issue&&!saveError);
+  $('imageError').textContent=imageState==='failed'?statusText.textContent:'';
+  $('notice').textContent=[error,issue,saveError,saving?'保存中…':''].filter(Boolean).join(' ');
+  download.disabled=saving||!result||!!error||!!issue;
 }
 function fail(message){
   spinner.hidden=true;
-  result=null;download.disabled=true;stats();statusText.textContent=message;
+  result=null;drag=null;stats();statusText.textContent=message;update();
 }
 function convert(){
+  if(imageState!=='ready')return;
   const id=++revision;
   worker?.terminate();clearTimeout(timer);
-  fail('計算中');spinner.hidden=false;view(false);update();
-  if(!ready)return;
+  saveError='';
+  fail('計算中');spinner.hidden=false;view(false);
   if(!$('budget').validity.valid||!$('fov').validity.valid)return fail('設定値を確認');
   const budget=+$('budget').value,fov=+$('fov').value;
   function finish(data){
@@ -74,7 +125,7 @@ function convert(){
     if(data.phase){statusText.textContent=data.phase;return}
     worker?.terminate();spinner.hidden=true;
     if(!data.points?.length)return fail(data.error||'配置できません');
-    result=data;view(showSource);update();
+    result={...data,box:bounds(data.points)};view(showSource);update();
   }
   timer=setTimeout(async()=>{
     if(sample && budget===200000 && fov===44 && k===candle.defaultVariant){
@@ -93,7 +144,7 @@ function convert(){
     try{
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
-      worker.onerror=()=>fail('計算エラー');
+      worker.onerror=()=>{if(id===revision)fail('計算エラー')};
       worker.postMessage({budget,k,fov,sample,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
@@ -112,18 +163,31 @@ for(const [a,b] of [['budget','amount'],['fov','angle']]){
   $(a).oninput=()=>{$(b).value=$(a).value;convert()};
   $(b).oninput=()=>{$(a).value=$(b).value;convert()};
 }
-for(const id of ['x','y','z'])$(id).oninput=update;
+for(const id of ['x','y','z'])$(id).oninput=settingsChanged;
 $('settings').onsubmit=e=>e.preventDefault();
+function imageFailed(){
+  imageState='failed';
+  $('thumb').hidden=true;
+  input.clearRect(0,0,256,256);
+  fail('画像を読み込めません。別の画像か、縮小した画像を選択してください。');
+  view(false);
+}
 function loaded(){
   const img=$('thumb'),scale=256/Math.max(img.naturalWidth,img.naturalHeight);
   const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
   input.clearRect(0,0,256,256);input.imageSmoothingQuality='high';
-  input.drawImage(img,(256-w)/2,(256-h)/2,w,h);
-  ready=true;convert();
+  try{input.drawImage(img,(256-w)/2,(256-h)/2,w,h)}
+  catch{return imageFailed()}
+  img.hidden=false;
+  imageState='ready';convert();
 }
 function load(file){
   if(!file)return;
-  ready=false;sample=false;convert();
+  ++revision;worker?.terminate();clearTimeout(timer);
+  imageState='loading';sample=false;saveError='';
+  input.clearRect(0,0,256,256);
+  fail('読込中');view(false);
+  $('thumb').hidden=true;
   $('filename').textContent=file.name;
   const img=$('thumb');
   if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src);
@@ -133,40 +197,59 @@ $('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};
 $('drop').ondragleave=()=>$('drop').classList.remove('drag');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load(e.dataTransfer.files[0])};
-let format='datapack';
-download.lastChild.textContent='データパックをダウンロード';
-// packはpack_format、dataはDataVersion、litematicは形式の版
+// 各行はJava版のリリース、データパックの形式番号、ワールドのデータ版
 const versions=[
-  {pack:8,data:2975,litematic:6},
-  {pack:15,data:3465,litematic:6},
-  {pack:41,data:3837,litematic:7},
-  {pack:48,data:3955,litematic:7},
-  {pack:57,data:4189,litematic:7}
-];
-const version=()=>versions[+$('version').value];
+  ['1.17',7,2724],['1.17.1',7,2730],
+  ['1.18',8,2860],['1.18.1',8,2865],['1.18.2',9,2975],
+  ['1.19',10,3105],['1.19.1',10,3117],['1.19.2',10,3120],
+  ['1.19.3',10,3218],['1.19.4',12,3337],
+  ['1.20',15,3463],['1.20.1',15,3465],['1.20.2',18,3578],
+  ['1.20.3',26,3698],['1.20.4',26,3700],['1.20.5',41,3837],
+  ['1.20.6',41,3839],['1.21',48,3953],['1.21.1',48,3955],
+  ['1.21.2',57,4080],['1.21.3',57,4082]
+].map(([name,pack,data])=>({name,pack,data,litematic:pack>=41?7:6,
+  bottom:pack===7?0:-64,top:pack===7?255:319}));
+for(const v of versions){
+  const option=document.createElement('option');
+  option.value=option.textContent=v.name;
+  option.selected=v.name==='1.21.1';
+  $('version').append(option);
+}
+const version=()=>versions.find(v=>v.name===$('version').value);
+function settingsChanged(){saveError='';update()}
+$('version').onchange=settingsChanged;
+download.lastChild.textContent='データパックをダウンロード';
 for(const b of document.querySelectorAll('#format button'))
   b.onclick=()=>{
     format=b.dataset.fmt;
     for(const o of document.querySelectorAll('#format button'))
       o.setAttribute('aria-pressed',o===b);
-    download.lastChild.textContent=b.textContent+'をダウンロード';
+    download.lastChild.textContent=b.textContent+'をダウンロード';settingsChanged();
   };
 download.onclick=async()=>{
-  download.disabled=true;
+  if(download.disabled||saving||!result)return;
+  const fmt=format,data=result,bundle=k,position=coords(),v=version();
+  saving=true;saveError='';update();
   try{
-    const blob=format==='datapack'?datapack(result,candle,k,...coords(),version())
-      :format==='schem'?await schem(result,candle,k,version())
-      :await litematic(result,candle,k,version());
+    const blob=fmt==='datapack'?datapack(data,candle,bundle,...position,v)
+      :fmt==='schem'?await schem(data,candle,bundle,v)
+      :await litematic(data,candle,bundle,v);
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
-    link.download='mc-dotart.'+(format==='datapack'?'zip':format);
+    link.download='mc-dotart.'+(fmt==='datapack'?'zip':fmt);
     document.body.append(link);link.click();link.remove();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-  }finally{download.disabled=false}
+  }catch(error){
+    saveError=fmt+' の保存に失敗しました。'+(error.message||String(error));
+  }finally{saving=false;update()}
 };
 $('thumb').onload=loaded;
-$('thumb').onerror=()=>fail('画像を読み込めません');
-if($('thumb').complete && $('thumb').naturalWidth)loaded();
+$('thumb').onerror=imageFailed;
+update();
+if($('thumb').complete){
+  if($('thumb').naturalWidth)loaded();
+  else imageFailed();
+}
 
 function setBg(hex){
   bg=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));

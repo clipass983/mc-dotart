@@ -8,3 +8,8 @@ function defineMaterial(spec){
   }
   return {...spec,variants,projection};
 }
+
+// 下位から順に、512を足したX、512を足したZ、視点からの深さを格納する
+const pointX=p=>(p&1023)-512;
+const pointZ=p=>((p>>>10)&1023)-512;
+const depthOf=p=>p>>>20;

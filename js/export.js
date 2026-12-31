@@ -1,8 +1,8 @@
 // .schem（Sponge v2）と.litematic。どちらもgzipしたNBT
 const NBT={byte:1,short:2,int:3,long:4,string:8,list:9,compound:10,intArray:11,longArray:12};
 function nbtWriter(){
-  const chunks=[];let length=0;
-  const push=b=>{chunks.push(b);length+=b.length};
+  const chunks=[];
+  const push=b=>chunks.push(b);
   const num=(v,bytes)=>{const b=new Uint8Array(bytes);let x=BigInt(v);
     for(let i=bytes-1;i>=0;i--){b[i]=Number(x&255n);x>>=8n}push(b)};
   const str=s=>{const b=new TextEncoder().encode(s);num(b.length,2);push(b)};
@@ -16,36 +16,51 @@ function nbtWriter(){
       case 9:num(v[0],1);num(v[1].length,4);for(const e of v[1])payload(v[0],e);break;
       case 10:for(const [name,t,val] of v){num(t,1);str(name);payload(t,val)}num(0,1);break;
       case 11:num(v.length,4);for(const e of v)num(e,4);break;
-      case 12:num(v.length,4);for(const e of v)num(e,8);break;
+      case 12:{
+        num(v.length,4);
+        const bytes=new Uint8Array(v.buffer),view=new DataView(v.buffer);
+        for(let i=0;i<v.length;i++)view.setBigInt64(i*8,v[i],false);
+        push(bytes);break;
+      }
       case 7:num(v.length,4);push(v);break;
     }
   }
   return {
     root(name,entries){num(10,1);str(name);payload(10,entries);
-      const out=new Uint8Array(length);let o=0;
-      for(const c of chunks){out.set(c,o);o+=c.length}
-      return out}
+      return new Blob(chunks)}
   };
 }
 async function gzip(bytes){
-  const stream=new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'));
+  const stream=bytes.stream().pipeThrough(new CompressionStream('gzip'));
   return new Blob([await new Response(stream).arrayBuffer()]);
 }
 function bounds(points){
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,z0=1e9,z1=-1e9;
   for(const p of points){
-    const x=(p&1023)-512,z=((p>>>10)&1023)-512,y=-(p>>>20);
+    const x=pointX(p),z=pointZ(p),y=-depthOf(p);
     x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);
     y0=Math.min(y0,y);y1=Math.max(y1,y);
   }
   return {x0,y0,z0,w:x1-x0+1,h:y1-y0+1,l:z1-z0+1};
 }
+const canCompress=typeof CompressionStream==='function';
+function nbtError(b){
+  if(!canCompress)return 'このブラウザはgzip圧縮に未対応です。データパック（ZIP）を選んでください。';
+  if(b&&b.w*b.h*b.l>32000000)return '空気を含む体積が3,200万マスを超えます。データパック（ZIP）を選んでください。';
+}
+function checkedBounds(points){
+  const b=bounds(points),error=nbtError(b);
+  if(error)throw Error(error);
+  return b;
+}
+function blockIndex(p,b){
+  return ((-depthOf(p)-b.y0)*b.l+pointZ(p)-b.z0)*b.w+pointX(p)-b.x0;
+}
 async function schem({points,colors},model,k,version){
-  const b=bounds(points),states=model.palette.map((_,i)=>'minecraft:'+model.state(i,k));
+  const b=checkedBounds(points),states=model.palette.map((_,i)=>'minecraft:'+model.state(i,k));
   const data=new Uint8Array(b.w*b.h*b.l);
   for(let i=0;i<points.length;i++){
-    const p=points[i],x=(p&1023)-512-b.x0,z=((p>>>10)&1023)-512-b.z0,y=-(p>>>20)-b.y0;
-    data[(y*b.l+z)*b.w+x]=colors[i]+1;
+    data[blockIndex(points[i],b)]=colors[i]+1;
   }
   const palette=[['minecraft:air',NBT.int,0],...states.map((s,i)=>[s,NBT.int,i+1])];
   return gzip(nbtWriter().root('Schematic',[
@@ -57,7 +72,7 @@ async function schem({points,colors},model,k,version){
   ]));
 }
 async function litematic({points,colors},model,k,version){
-  const b=bounds(points),volume=b.w*b.h*b.l;
+  const b=checkedBounds(points),volume=b.w*b.h*b.l;
   const palette=[{name:'minecraft:air'},...model.palette.map((_,i)=>{
     const s=model.state(i,k),m=s.match(/^([a-z_]+)(?:\[(.*)\])?$/);
     const props=m[2]?m[2].split(',').map(p=>p.split('=')):[];
@@ -65,10 +80,8 @@ async function litematic({points,colors},model,k,version){
   })];
   const bits=Math.max(2,Math.ceil(Math.log2(palette.length)));
   const longs=new BigInt64Array(Math.ceil(volume*bits/64));
-  const mask=(1n<<BigInt(bits))-1n;
   for(let i=0;i<points.length;i++){
-    const p=points[i],x=(p&1023)-512-b.x0,z=((p>>>10)&1023)-512-b.z0,y=-(p>>>20)-b.y0;
-    const idx=(y*b.l+z)*b.w+x,bit=idx*bits,word=bit>>6,off=bit&63;
+    const idx=blockIndex(points[i],b),bit=idx*bits,word=bit>>6,off=bit&63;
     const v=BigInt(colors[i]+1);
     longs[word]|=v<<BigInt(off);
     if(off+bits>64)longs[word+1]|=v>>BigInt(64-off);

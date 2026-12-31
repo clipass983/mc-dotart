@@ -42,8 +42,8 @@ function optimize({pixels,budget,k,fov,sample},model){
   }
   // X、Z（512を足す）と深さを10ビットずつ詰める
   function score(code){
-    const base=(code>>>20)*1024*stride;
-    let x=base+(code&1023)*stride,z=base+((code>>>10)&1023)*stride+2,gain=0;
+    const base=depthOf(code)*1024*stride;
+    let x=base+(pointX(code)+512)*stride,z=base+(pointZ(code)+512)*stride+2,gain=0;
     for(let j=0;j<shape.length;j++,x+=4,z+=4){
       const left=spans[x],right=spans[x+1],end=spans[z+1];
       for(let y=spans[z];y<end;y++)
@@ -52,15 +52,15 @@ function optimize({pixels,budget,k,fov,sample},model){
     return gain;
   }
   function visit(code,fn){
-    const base=(code>>>20)*1024*stride;
-    let x=base+(code&1023)*stride,z=base+((code>>>10)&1023)*stride+2;
+    const base=depthOf(code)*1024*stride;
+    let x=base+(pointX(code)+512)*stride,z=base+(pointZ(code)+512)*stride+2;
     for(let j=0;j<shape.length;j++,x+=4,z+=4)
       for(let y=spans[z];y<spans[z+1];y++)
         for(let a=y*n+spans[x],b=y*n+spans[x+1];a<b;a++)fn(a);
   }
   function raster(code,paint){
-    const base=(code>>>20)*1024*stride;
-    let x=base+(code&1023)*stride,z=base+((code>>>10)&1023)*stride+2;
+    const base=depthOf(code)*1024*stride;
+    let x=base+(pointX(code)+512)*stride,z=base+(pointZ(code)+512)*stride+2;
     for(let j=0;j<shape.length;j++,x+=4,z+=4){
       const left=spans[x],right=spans[x+1],end=spans[z+1];
       for(let y=spans[z];y<end;y++)
@@ -73,8 +73,7 @@ function optimize({pixels,budget,k,fov,sample},model){
     }
   }
   // 配置の判定はプレビューと同じ15×15で行う。0は背景か被覆済み。
-  // 配色が15×15ならプレビューでも同じ格子を使う
-  reset(15,true);
+  reset(res,true);
   const bands=grid, weight=10, remaining=new Float64Array(20);
   const values=Uint8Array.from({length:20},(_,id)=>
     id===0 ? 0 : id===1 ? 2 : id<4 ? weight : id<12 ? 6 : 4);
@@ -125,25 +124,18 @@ function optimize({pixels,budget,k,fov,sample},model){
     bins[g]=null;
   }
   report('配色を計算中',.4);
-  const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>(points[b]>>>20)-(points[a]>>>20));
-  function draw(s){
-    reset(s);
-    for(const i of order)raster(points[i],i+2);
-  }
-  draw(res);
+  const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
+  reset(res);
+  for(const i of order)raster(points[i],i+2);
   const colors=fit(grid,points.length,target,pal,res,smoothWeight,passes,rounds,report);
-  if(res!==15)draw(15);
   // 遠方から再描画。元々の最前面だけ調べれば、背後の採否は既に確定している。
   const front=grid, keep=[];
   grid=new Int32Array(n*n);
   
   for(const i of order){
-    let size=0,seen=0,holes=0,different=false;
+    let holes=0,different=false;
     visit(points[i],a=>{
-      if(front[a]<2)return;
-      size++;
       if(front[a]!==i+2)return;
-      seen++;
       if(!grid[a])holes++;
       else if(colors[grid[a]-2]!==colors[i])different=true;
     });
@@ -172,6 +164,7 @@ function optimize({pixels,budget,k,fov,sample},model){
 }
 
 // [A; W HA]の疎な列。Hは被覆した近傍で割ってある
+// 各列は1束。画素番号と、その画素での可視面積の割合を交互に格納する
 function fit(grid,m,target,pal,s,W,passes,rounds,report){
   const totals=new Uint16Array(P);
   const cols=Array.from({length:m},()=>[]), valid=new Uint8Array(P);
@@ -247,7 +240,7 @@ function fit(grid,m,target,pal,s,W,passes,rounds,report){
   return colors;
 }
 
-// D65 sRGB (0..255) → Lab
+// D65光源でsRGB（0〜255）をLabに変換する
 const linearTable=Float64Array.from({length:256},(_,i)=>{
   const v=i/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4
 })
@@ -277,7 +270,7 @@ function de00([l,a,b],[L,A,B]){
   return Math.sqrt(dl*dl+dc*dc+dH*dH-2*ratio(m)*Math.sin(60*rad*Math.exp(-(((u-275)/25)**2)))*dc*dH)
 }
 
-// Compare only pixels touched by a recolour or a two-bundle swap.
+// 色替えや2束の交換で変わる画素だけを比較する
 function refine(cols,colors,target,pal,totals,passes,report){
   const sums=new Int32Array(P*3), goals=[], cost=new Float64Array(P)
   const previous=new Int32Array(P).fill(-1), partner=new Int32Array(cols.length).fill(-1)
@@ -348,7 +341,7 @@ function refine(cols,colors,target,pal,totals,passes,report){
     }
     const k=partner[i]
     if(k<0||colors[k]===best)continue
-    // Signed counts combine both contributions before rounding.
+    // 交換する2束が同じ画素に重なる場合は、丸める前に寄与の差を取る
     const net=a.slice()
     for(let j=0;j<cols[k].length;j+=2){
       const p=cols[k][j],n=cols[k][j+1]
