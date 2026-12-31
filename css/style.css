@@ -77,3 +77,8 @@ code{color:#252d28}
 #solidTools[hidden]{display:none}
 #solidTools button{height:30px;min-width:34px;padding:0 8px;background:#fff}
 #solidHelp{margin-top:14px;color:#5b6660}
+
+#fixTools{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#fixTools[hidden]{display:none}
+#fixTools button{height:32px;padding:0 10px}
+#copyTp{height:30px;padding:0 10px;margin:4px 0}

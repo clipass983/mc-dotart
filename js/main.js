@@ -134,15 +134,33 @@ function update(){
     }else{
       const g=geometry(result.points,x,y,z);
       stats([result.points.length.toLocaleString('en-US'),g.chunks+' ch',g.radius,g.height,(100*result.coverage).toFixed(2)+'%']);
-      if(min>max)error='配置が高すぎるため視点を移動しても収まりません。上限や縦画角を下げてください。';
+      if(min>max)error='配置の高さ'+b.h+'が上限'+(v.top-v.bottom+1)+'を超えています（'+(b.h-(v.top-v.bottom+1))+'オーバー）。下のボタンで直せます。';
       else if(y<min||y>max)error='視点Yは '+min+'〜'+max+' にしてください。';
       else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 '+$('pitch').value;
     }
-    statusText.textContent=error||issue||saveError||(result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み');
+    statusText.textContent=(error?'収まりません':'')||issue||saveError||(result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み');
   }
   statusText.classList.toggle('done',!!result&&!error&&!issue&&!saveError);
   $('imageError').textContent=imageState==='failed'?statusText.textContent:'';
   $('notice').textContent=[error,issue,saveError,saving?'保存中…':''].filter(Boolean).join(' ');
+  const fix=$('fixTools');
+  fix.replaceChildren();
+  if(result&&error.includes('オーバー')){
+    const add=(label,apply)=>{
+      const b=document.createElement('button');
+      b.type='button';b.textContent=label;
+      b.onclick=()=>{apply();convert()};
+      fix.append(b);
+    };
+    if(+$('pitch').value!==85)add('角度を85°に戻す',()=>{$('pitch').value=$('pitchRange').value=85});
+    if(version().top-version().bottom+1<384)add('バージョンを1.21.1にする',()=>{
+      $('version').value='1.21.1'});
+    if(+$('fov').value<60)add('縦画角を10°上げる',()=>{
+      $('fov').value=$('angle').value=Math.min(70,+$('fov').value+10)});
+    if(+$('budget').value>50000)add('上限を半分にする',()=>{
+      $('budget').value=$('amount').value=Math.max(1000,Math.floor(+$('budget').value/2000)*1000)});
+  }
+  fix.hidden=!fix.children.length;
   download.disabled=saving||!result||!!error||!!issue;
 }
 function fail(message){
@@ -162,7 +180,11 @@ function convert(){
     if(data.phase){statusText.textContent=data.phase;return}
     worker?.terminate();spinner.hidden=true;
     if(!data.points?.length)return fail(data.error||'配置できません');
-    result={...data,box:bounds(data.points),boxImage:data.boxImage||Uint8ClampedArray.from(data.box)};view(showSource);update();
+    result={...data,box:bounds(data.points),boxImage:data.boxImage||Uint8ClampedArray.from(data.box)};
+    const v=version(),b=result.box;
+    const min=v.bottom-b.y0,max=v.top-b.y0-b.h+1;
+    if(min<=max)$('y').value=Math.min(max,Math.max(min,+$('y').value||min));
+    view(showSource);update();
   }
   timer=setTimeout(async()=>{
     if(sample && budget===200000 && fov===44 && pitch===85){
@@ -188,9 +210,11 @@ function convert(){
     }catch{fail('HTTPで開いてください')}
   },200);
 }
+let inputTimer;
 for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']]){
-  $(a).oninput=()=>{$(b).value=$(a).value;convert()};
-  $(b).oninput=()=>{$(a).value=$(b).value;convert()};
+  $(a).oninput=()=>{$(b).value=$(a).value;clearTimeout(inputTimer);inputTimer=setTimeout(convert,800)};
+  $(b).oninput=()=>{$(a).value=$(b).value};
+  $(b).onchange=convert;
 }
 for(const id of ['x','y','z'])$(id).oninput=settingsChanged;
 $('settings').onsubmit=e=>e.preventDefault();
@@ -271,6 +295,13 @@ download.onclick=async()=>{
   }catch(error){
     saveError=fmt+' の保存に失敗しました。'+(error.message||String(error));
   }finally{saving=false;update()}
+};
+$('copyTp').onclick=async()=>{
+  const text=$('tp').textContent;
+  if(!text)return;
+  try{await navigator.clipboard.writeText(text);$('copyTp').textContent='コピーしました'}
+  catch{$('copyTp').textContent='コピーできませんでした'}
+  setTimeout(()=>$('copyTp').textContent='/tpをコピー',2000);
 };
 $('thumb').onload=loaded;
 $('thumb').onerror=imageFailed;
