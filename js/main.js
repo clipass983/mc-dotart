@@ -1,0 +1,125 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const ctx=document.querySelector('canvas').getContext('2d');
+const source=document.createElement('canvas');
+source.width=source.height=256;
+const input=source.getContext('2d',{willReadFrequently:true});
+const statusText=$('status'),download=$('download');
+let k=candle.defaultVariant,sample=true,result,worker,timer,revision=0,showSource=false,ready=false;
+const labels=['ブロック数','半径','高さ','描画距離','被覆率'];
+function stats(values=[]){
+  $('stats').replaceChildren(...labels.map((name,i)=>{
+    const cell=document.createElement('div'),value=document.createElement('strong');
+    value.textContent=values[i]??'—';
+    cell.append(name,value);return cell;
+  }));
+}
+function view(original){
+  showSource=original;
+  $('original').setAttribute('aria-pressed',original);
+  $('output').setAttribute('aria-pressed',!original);
+  ctx.clearRect(0,0,256,256);
+  if(original||!result)ctx.drawImage(source,0,0);
+  else ctx.putImageData(new ImageData(result.preview,256,256),0,0);
+}
+$('original').onclick=()=>view(true);
+$('output').onclick=()=>view(false);
+const coords=()=>['x','y','z'].map(id=>$(id).valueAsNumber);
+function update(){
+  download.disabled=true;
+  $('tp').textContent='';
+  if(!result)return;
+  const [x,y,z]=coords();
+  if(![x,y,z].every(Number.isSafeInteger)||Math.max(Math.abs(x),Math.abs(z))>29999000){
+    statusText.textContent='座標を確認';stats();return;
+  }
+  const g=geometry(result.points,x,y,z);
+  stats([result.points.length.toLocaleString('en-US'),g.radius,g.height,g.chunks+' ch',(100*result.coverage).toFixed(2)+'%']);
+  if(g.min< -64 || g.max>319){
+    statusText.textContent='Y は '+(y-64-g.min)+'〜'+(y+319-g.max);return;
+  }
+  $('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 90';
+  statusText.textContent=result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み';
+  download.disabled=false;
+}
+function fail(message){
+  result=null;download.disabled=true;stats();statusText.textContent=message;
+}
+function convert(){
+  const id=++revision;
+  worker?.terminate();clearTimeout(timer);
+  fail('計算中');view(false);update();
+  if(!ready)return;
+  if(!$('budget').validity.valid||!$('fov').validity.valid)return fail('設定値を確認');
+  const budget=+$('budget').value,fov=+$('fov').value;
+  function finish(data){
+    if(id!==revision)return;
+    if(data.phase){statusText.textContent=data.phase;return}
+    worker?.terminate();
+    if(!data.points?.length)return fail(data.error||'配置できません');
+    result=data;view(showSource);update();
+  }
+  timer=setTimeout(async()=>{
+    if(sample && budget===200000 && fov===44 && k===candle.defaultVariant){
+      try{
+        const buf=await (await fetch('assets/sample.bin')).arrayBuffer();
+        if(buf.byteLength===1262152)return finish({
+          coverage:new DataView(buf).getFloat64(0,true),
+          points:new Uint32Array(buf,8,budget),colors:new Uint8Array(buf,800008,budget),
+          preview:new Uint8ClampedArray(buf,1000008)
+        });
+      }catch{} // Missing cache falls back to live optimization.
+    }
+    if(id!==revision)return;
+    try{
+      worker=new Worker('js/worker.js');
+      worker.onmessage=e=>finish(e.data);
+      worker.onerror=()=>fail('計算エラー');
+      worker.postMessage({budget,k,fov,sample,pixels:input.getImageData(0,0,256,256).data});
+    }catch{fail('HTTPで開いてください')}
+  },200);
+}
+for(const i of candle.variants){
+  const b=document.createElement('button');b.type='button';b.textContent=i;
+  b.setAttribute('aria-label',i+'本束');b.setAttribute('aria-pressed',i===k);
+  b.onclick=()=>{
+    k=i;
+    for(const btn of $('bundle').children)btn.setAttribute('aria-pressed',btn===b);
+    convert();
+  };
+  $('bundle').append(b);
+}
+for(const [a,b] of [['budget','amount'],['fov','angle']]){
+  $(a).oninput=()=>{$(b).value=$(a).value;convert()};
+  $(b).oninput=()=>{$(a).value=$(b).value;convert()};
+}
+for(const id of ['x','y','z'])$(id).oninput=update;
+$('settings').onsubmit=e=>e.preventDefault();
+function loaded(){
+  const img=$('thumb'),scale=256/Math.max(img.naturalWidth,img.naturalHeight);
+  const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
+  input.clearRect(0,0,256,256);input.imageSmoothingQuality='high';
+  input.drawImage(img,(256-w)/2,(256-h)/2,w,h);
+  ready=true;convert();
+}
+function load(file){
+  if(!file)return;
+  ready=false;sample=false;convert();
+  $('filename').textContent=file.name;
+  const img=$('thumb');
+  if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src);
+  img.src=URL.createObjectURL(file);
+}
+$('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};
+$('drop').ondragleave=()=>$('drop').classList.remove('drag');
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load(e.dataTransfer.files[0])};
+download.onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(datapack(result,candle,k,...coords()));
+  link.download='mc-dotart.zip';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+};
+$('thumb').onload=loaded;
+$('thumb').onerror=()=>fail('画像を読み込めません');
+if($('thumb').complete && $('thumb').naturalWidth)loaded();
