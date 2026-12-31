@@ -209,7 +209,9 @@ function convert(){
   worker?.terminate();clearTimeout(timer);
   saveError='';
   fail('計算中');spinner.hidden=false;view(false);
-  if(!$('budget').validity.valid||!$('fov').validity.valid||!$('pitch').validity.valid)return fail('設定値を確認');
+  if(!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
+  if(!$('fov').validity.valid)return fail('縦画角は30〜70°の整数で入力してください。');
+  if(!$('pitch').validity.valid)return fail('見下ろし角度は60〜90°の整数で入力してください。');
   const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value;
   const {farDepth,eyeOffset,maxDrop,minDrop,error}=placement();
   if(error)return fail('高さを確認');
@@ -225,7 +227,7 @@ function convert(){
     if(id!==revision)return;
     if(sample&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
       try{
-        const buf=await (await fetch('assets/sample.bin?v=6')).arrayBuffer();
+        const buf=await (await fetch('assets/sample.bin?v=7')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
         if(buf.byteLength===12+count*6+458752)return finish({
           coverage:head.getFloat64(0,true),
@@ -241,7 +243,7 @@ function convert(){
     try{
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
-      worker.onerror=()=>{if(id===revision)fail('計算エラー')};
+      worker.onerror=()=>{if(id===revision)fail('変換が中断されました。配置上限や深さを小さくして再試行してください。')};
       worker.postMessage({budget,fov,pitch,farDepth,eyeOffset,minDrop,maxDrop,sample,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
@@ -252,6 +254,7 @@ function queueConversion(){
   worker?.terminate();
   clearTimeout(timer);
   clearTimeout(inputTimer);
+  if(imageState!=='ready')return update();
   fail('入力待ち');
   view(true);
   inputTimer=setTimeout(convert,800);
@@ -263,25 +266,35 @@ for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']])
 for(const id of ['x','z'])$(id).oninput=settingsChanged;
 for(const id of ['y','bottom'])$(id).oninput=()=>{queueConversion()};
 $('settings').onsubmit=e=>e.preventDefault();
-function imageFailed(){
+function imageFailed(message){
+  ++revision;worker?.terminate();clearTimeout(timer);clearTimeout(inputTimer);
+  // 読み取りが禁止された描画先でも、再初期化すれば次の入力を受け付けられる。
+  source.width=256;
   imageState='failed';
   $('thumb').hidden=true;
   input.clearRect(0,0,256,256);
-  fail('画像を読み込めません。別の画像か、縮小した画像を選択してください。');
+  fail(typeof message==='string'?message:'画像を読み込めません。形式を確認するか、画像を縮小して再選択してください。');
   view(false);
 }
 function loaded(){
-  const img=$('thumb'),scale=256/Math.max(img.naturalWidth,img.naturalHeight);
-  const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
-  input.clearRect(0,0,256,256);input.imageSmoothingQuality='high';
-  try{input.drawImage(img,(256-w)/2,(256-h)/2,w,h)}
+  const img=$('thumb');
+  try{
+    const rect=imageRect(img.naturalWidth,img.naturalHeight);
+    input.clearRect(0,0,256,256);
+    input.imageSmoothingQuality='high';
+    input.drawImage(img,...rect);
+    // 描画に成功しても、読み取り不可や全透明の場合は変換を開始しない。
+    const rgba=input.getImageData(0,0,256,256).data;
+    if(!rgba.some((a,i)=>i%4===3&&a>=128))
+      return imageFailed('縮小後に不透明度が50%以上の画素がありません。透明度を下げるか、絵を大きくしてください。');
+  }
   catch{return imageFailed()}
   img.hidden=false;
   imageState='ready';convert();
 }
 function load(file){
   if(!file)return;
-  ++revision;worker?.terminate();clearTimeout(timer);
+  ++revision;worker?.terminate();clearTimeout(timer);clearTimeout(inputTimer);
   imageState='loading';sample=false;saveError='';
   input.clearRect(0,0,256,256);
   fail('読込中');view(false);
@@ -289,7 +302,7 @@ function load(file){
   $('filename').textContent=file.name;
   const img=$('thumb');
   if(img.src.startsWith('blob:'))URL.revokeObjectURL(img.src);
-  img.src=URL.createObjectURL(file);
+  try{img.src=URL.createObjectURL(file)}catch{imageFailed()}
 }
 $('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};
@@ -371,7 +384,7 @@ for(const b of document.querySelectorAll('.copyBtn'))b.onclick=async()=>{
 $('thumb').onload=loaded;
 $('thumb').onerror=imageFailed;
 update();
-if($('thumb').complete&&$('thumb').naturalWidth)loaded();
+if($('thumb').complete){if($('thumb').naturalWidth)loaded();else imageFailed()}
 
 function setBg(hex){
   bg=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));

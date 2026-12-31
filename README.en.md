@@ -8,7 +8,7 @@ Turn an image into a Minecraft Java Edition data pack (ZIP), .schem or .litemati
 
 Select a Java Edition release from 1.17 through 1.21.3 (default 1.21.1). The standard Overworld allows blocks at Y=0–255 in 1.17.x and −64–319 from 1.18 onward. Adjust eye Y to fit the whole build. If no height works, reduce the block budget or vertical field of view. In-game and mod imports have not been tested.
 
-Pixels with alpha ≥128 after resizing have equal weight. Only the built-in sample also excludes pixels whose RGB sum is 60 or less. The preview background does not affect exports. Drag to rotate the 3D preview.
+The longer side scales to 256 pixels and the shorter side to at least one pixel. Pixels with alpha below 128 after resizing are background. Uploaded pixels with alpha 128–254 are blended over a fixed sky color (RGB 135, 206, 235). All foreground pixels have equal weight. Only the built-in sample also excludes pixels whose RGB sum is 60 or less. The preview background does not affect exports. Drag to rotate the 3D preview.
 
 ## Build a picture
 

@@ -103,3 +103,4 @@ code{color:#252d28}
 #stats strong{overflow-wrap:anywhere}
 @media(min-width:761px){section{align-self:start;position:sticky;top:12px}}
 #materials{display:block;text-align:center;padding:0 12px 14px;color:#222}
+#imageError:not(:empty){padding:9px 12px;border:1px solid var(--line);border-left:3px solid var(--green);color:#111;background:white;line-height:1.6;overflow-wrap:anywhere}

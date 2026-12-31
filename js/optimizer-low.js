@@ -1,5 +1,6 @@
 const P=65536;
 function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1},model){
+  pixels=colorTargets(pixels,sample);
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const tilted=mixed||pitch!==90, sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
   const near=budget<=50000?40:60,passes=2,rounds=10,loss=0,far=Math.min(400,Math.max(80,farDepth||400));
@@ -12,7 +13,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     for(let c=0;c<3;c++) sum+=target[i*3+c]=pixels[4*i+c];
     if(pixels[4*i+3]>=128 && (!sample || sum>60)) { fg[i]=1; area++; }
   }
-  if(!area) throw Error('不透明な部分がありません');
+  if(!area) throw Error('縮小後に不透明度が50%以上の画素がありません。透明度を下げるか、絵を大きくしてください。');
   let shown=-1;
   const report=(label,frac)=>{
     const pct=Math.min(99,Math.floor(frac*100));
@@ -43,7 +44,9 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     for(let y=0;y<n;y++)for(let x=0;x<n;x++)grid[y*n+x]=fg[Math.floor(y/s)*256+Math.floor(x/s)];
   }
   // d は目からブロック底までの鉛直差。光軸方向の距離で候補を分ける。
-  const layers=[], rows=[];
+  // ランダムな再評価でも同じ走査線を使う。深さとZで先頭を引き、1行分の全形状を同じページに置く。
+  const layers=[],rows=[],rowKeys=new Uint32Array(512*1024);
+  let cursor=0;
   if(tilted){
     for(let d=Math.max(1,minDrop);d<=Math.min(511,maxDrop);d++)for(let z=-511;z<512;z++){
       // ブロック座標は整数のまま、投影だけ立ち目線に補正する。
@@ -54,25 +57,36 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
   }
   // 天面の両端を投影し、各走査線の中心で水平倍率を求める。
   function prepare(d,z){
-    const rowSet=rows[d*1024+z+512]=[];
+    const key=d*1024+z+512;
+    if(rowKeys[key])return rowKeys[key]-1;
+    if((cursor&65535)>65536-4096)cursor=Math.ceil(cursor/65536)*65536;
+    const start=cursor,lines=rows[start>>>16]??=new Float64Array(65536);
+    rowKeys[key]=start+1;
+    let pos=(start&65535)+5;
     for(let count=mixed?1:k;count<=(mixed?4:k);count++){
-      const lines=rowSet[count]=[];
+      lines[(start&65535)+count-1]=pos;
       const F=focal*sub, mid=n/2-.5;
       for(const [tx,tz,h] of model.shapes[count-1]){
         const a=d+eyeOffset-h/16,b=z+tz/16-.5,r=model.halfWidth/16;
         const row=u=>Math.ceil(mid+F*(a*cos-u*sin)/(a*sin+u*cos));
         for(let y=Math.max(0,row(b+r)),end=Math.min(n,row(b-r));y<end;y++){
           const scale=(F*sin+(y-mid)*cos)/a;
-          lines.push(y*n,mid-(tx/16-.5+r)*scale,mid-(tx/16-.5-r)*scale,scale);
+          lines[pos++]=y*n;
+          lines[pos++]=mid-(tx/16-.5+r)*scale;
+          lines[pos++]=mid-(tx/16-.5-r)*scale;
+          lines[pos++]=scale;
         }
       }
     }
+    lines[(start&65535)+(mixed?4:k)]=pos;
+    cursor+=(pos-(start&65535));
+    return start;
   }
   function scan(code,paint,fn,count=k){
     let gain=0;
     const x=pointX(code);
-    const lines=rows[depthOf(code)*1024+pointZ(code)+512][count];
-    for(let q=0;q<lines.length;q+=4){
+    const start=prepare(depthOf(code),pointZ(code)),lines=rows[start>>>16],index=(start&65535)+count;
+    for(let q=lines[index-1],stop=lines[index];q<stop;q+=4){
       const base=lines[q], u=x*lines[q+3];
       const end=base+Math.min(n,Math.ceil(lines[q+2]-u));
       for(let a=base+Math.max(0,Math.ceil(lines[q+1]-u));a<end;a++){
@@ -91,9 +105,15 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
   let choice=k;
   function score(code){
     if(mixed){
+      const start=prepare(depthOf(code),pointZ(code)),a=rows[start>>>16],x=pointX(code);
       let best=0;
       for(let count=4;count;count--){
-        const gain=scan(code,-1,null,count);
+        const index=(start&65535)+count;
+        let gain=0;
+        for(let q=a[index-1],stop=a[index];q<stop;q+=4){
+          const base=a[q],u=x*a[q+3],end=base+Math.min(n,Math.ceil(a[q+2]-u));
+          for(let j=base+Math.max(0,Math.ceil(a[q+1]-u));j<end;j++)gain+=values[bands[j]];
+        }
         if(gain>best){best=gain;choice=count}
       }
       return best;
@@ -152,8 +172,20 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
       grid.fill(id,p,p+sub);
     }
   }
+  // 背景だけの矩形は投影を調べない。前景の積分画像は配置中に変化しない。
+  const prefix=new Int32Array(257*257);
+  for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+    const i=y*257+x;
+    prefix[i+258]=fg[y*256+x]+prefix[i+257]+prefix[i+1]-prefix[i];
+  }
   const bins=[];
-  function add(g,p){if(g)(bins[g]??=[]).push(p)}
+  // 利得ごとの候補を固定長のページに詰める。配列拡張時の全件コピーを避ける。
+  function add(g,p){
+    if(!g)return;
+    const q=bins[g]??={pages:[],length:0},i=q.length++;
+    const page=q.pages[i>>>10]??=new Uint32Array(1024);
+    page[i&1023]=p;
+  }
   let seed=42;
   // その利得に届く深さだけ列挙する
   let depth=near;
@@ -170,9 +202,17 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     while(depth<=far && bound(depth)>=g){
       if(tilted){
         for(const [d,z,D] of layers[depth]||[]){
-          prepare(d,z);
           const limit=Math.ceil(D*128/focal+1);
+          const scale=focal/D,cy=128+scale*((d+eyeOffset)*cos-z*sin);
+          // 各天面の端までの距離はブロック中心から0.5未満。透視除算の変化も含めて広めに取る。
+          const radius=1+focal*(.5+.5*(128/focal+1/D))/(D-.5);
+          const y0=Math.max(0,Math.floor(cy-radius))*257,y1=Math.min(256,Math.ceil(cy+radius))*257;
+          if(y0>=y1)continue;
           for(let x=-limit;x<=limit;x++){
+            if(area<P){
+              const cx=128-scale*x,x0=Math.max(0,Math.floor(cx-radius)),x1=Math.min(256,Math.ceil(cx+radius));
+              if(x0>=x1||prefix[y1+x1]-prefix[y1+x0]===prefix[y0+x1]-prefix[y0+x0])continue;
+            }
             const p=(d<<20)+((z+512)<<10)+x+512;
             add(score(p),p);
           }
@@ -191,19 +231,43 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     if(!q)continue;
     while(q.length && points.length<budget){
       seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      const j=Math.floor(seed/4294967296*q.length), p=q[j];
-      q[j]=q[q.length-1]; q.pop();
+      const j=Math.floor(seed/4294967296*q.length),page=q.pages[j>>>10],p=page[j&1023];
+      const last=--q.length;
+      page[j&1023]=q.pages[last>>>10][last&1023];
+      if(!(last&1023))q.pages.pop();
       const a=score(p);
       if(a===g){raster(p,0,choice); points.push(p);sizes.push(choice)}
       else add(a,p);
     }
     bins[g]=null;
   }
+  bins.length=layers.length=0;
   report('配色を計算中',.4);
   const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
   reset(res);
   for(const i of order)raster(points[i],i+2,sizes[i]);
-  const colors=fit(grid,points.length,target,pal,res,smoothWeight,passes,rounds,report);
+  // 予算を使い切り、前景当たりの束が少ない場合は天面色による間引きを省く。
+  // 最前面に一標本もない束だけ除き、箱の配色後に天面のRGBと被覆を同時に集計する。
+  const direct=shade&&far>300&&area>P*.4&&points.length===budget&&budget<=area*2.5;
+  if(direct){
+    rows.length=0;
+    const index=new Uint32Array(points.length+2);
+    for(let j=0;j<grid.length;j++)index[grid[j]]=1;
+    let m=0;
+    for(let i=0;i<points.length;i++)if(index[i+2]){
+      index[i+2]=m+2;
+      points[m]=points[i];sizes[m++]=sizes[i];
+    }
+    index[0]=index[1]=0;
+    for(let j=0;j<grid.length;j++)grid[j]=index[grid[j]];
+    points.length=sizes.length=m;
+    const out={points:Uint32Array.from(points),sizes:Uint8Array.from(sizes),topGrid:grid,
+      preview:new Uint8ClampedArray(P*4),ms:performance.now()-start};
+    renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan:{area,budget,farDepth},report},model,true,new Int32Array(n*n));
+    return out;
+  }
+  const colors=fit(grid,points.length,target,pal,res,smoothWeight,passes,rounds,
+    (label,f)=>report(label,.4+(f-.4)*.3));
   // 遠方から再描画。元々の最前面だけ調べれば、背後の採否は既に確定している。
   const front=grid, keep=[];
   grid=new Int32Array(n*n);
@@ -219,8 +283,9 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     visit(points[i],a=>{if(front[a]>=2)grid[a]=i+2},sizes[i]);
     keep.push(i);
   }
+  rows.length=0;
   keep.sort((a,b)=>a-b);
-  report('仕上げ中',.95);
+  report('天面を描画中',.57);
   const preview=new Uint8ClampedArray(P*4);
   let covered=0;
   for(let i=0;i<P;i++){
@@ -243,13 +308,13 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     for(let j=0;j<grid.length;j++)grid[j]=index[grid[j]];
     result.topGrid=grid;
   }
-  if(shade)renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset},model,true);
+  if(shade)renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset,plan:{area,budget,farDepth},report:(label,f)=>report(label,.6+(f-.4)*.65)},model,true,front);
   return result;
 }
 
 // [A; W HA]の疎な列。Hは被覆した近傍で割ってある
 // 各列は1束。画素番号と、その画素での可視面積の割合を交互に格納する
-function fit(grid,m,target,pal,s,W,passes,rounds,report,sky=null){
+function fit(grid,m,target,pal,s,W,passes,rounds,report,sky=null,plan){
   const background=new Int32Array(P*3);
   const totals=new Uint16Array(P);
   const cols=Array.from({length:m},()=>[]), valid=new Uint8Array(P);
@@ -323,7 +388,7 @@ function fit(grid,m,target,pal,s,W,passes,rounds,report,sky=null){
       residual[a[j]*3+c]+=a[j+1]*(next[c]-old[c]);
   }
   }
-  if(passes)refine(cols,colors,target,pal,totals,passes,report,background);
+  if(passes)refine(cols,colors,target,pal,totals,passes,report,background,sky,plan);
   return colors;
 }
 
@@ -333,8 +398,10 @@ const linearTable=Float64Array.from({length:256},(_,i)=>{
 })
 function lab(r,g,b){
   function linear(v){return linearTable[v]??(v<=10.31475?v/3294.6:((v/255+.055)/1.055)**2.4)}
+  return linearLab(linear(r),linear(g),linear(b))
+}
+function linearLab(r,g,b){
   function f(v){return v>216/24389?Math.cbrt(v):841*v/108+4/29}
-  r=linear(r);g=linear(g);b=linear(b);
   const x=f((.4124564*r+.3575761*g+.1804375*b)/.95047)
   const y=f(.2126729*r+.7151522*g+.072175*b)
   const z=f((.0193339*r+.119192*g+.9503041*b)/1.08883)
@@ -358,7 +425,7 @@ function de00([l,a,b],[L,A,B]){
 }
 
 // 色替えや2束の交換で変わる画素だけを比較する
-function refine(cols,colors,target,pal,totals,passes,report,background){
+function refine(cols,colors,target,pal,totals,passes,report,background,sky,plan){
   const sums=background, goals=[], cost=new Float64Array(P)
   const previous=new Int32Array(P).fill(-1), partner=new Int32Array(cols.length).fill(-1)
   for(let i=0;i<cols.length;i++){
@@ -372,6 +439,15 @@ function refine(cols,colors,target,pal,totals,passes,report,background){
       previous[p]=i
       for(let c=0;c<3;c++)sums[3*p+c]+=n*pal[colors[i]][c]
     }
+  }
+  // 箱では最初から丸め前の値で探索。天面の間引き用の配色は従来通り。
+  if(sky){
+    for(let p=0;p<P;p++)if(totals[p]){
+      const j=p*3
+      goals[p]=lab(target[j],target[j+1],target[j+2])
+    }
+    searchPairs(cols,colors,pal,sums,goals,report,target,partner,plan)
+    return
   }
   const rounded=new Uint8ClampedArray(3)
   function error(p,r,g,b,limit=Infinity){
@@ -445,36 +521,45 @@ function refine(cols,colors,target,pal,totals,passes,report,background){
 }
 
 // 同じ配置で箱モデルの配色前後を比較。face の下位3ビットは陰影×5。
-function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset},candle,recolor){
+function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan,report},candle,recolor,face){
  const start=performance.now(),{points,sizes,colors,preview}=out;
  const N=3840,F=1920/Math.tan(fov*Math.PI/360),s=Math.sin(pitch*Math.PI/180),c=Math.cos(pitch*Math.PI/180)
- const depth=new Float64Array(N*N).fill(Infinity), face=new Int32Array(N*N)
+ // 天面の最前面を記録した領域を面番号に再利用し、深度だけ帯単位で更新する。
+ face.fill(0)
+ const H=240,depth=new Float64Array(N*H)
+ const row=(a,b)=>Math.ceil(1919.5+F*(a*c-b*s)/(a*s+b*c))
  let radius=0,min=Infinity,max=0,range=0
- for(let i=0;i<points.length;i++){
-   const p=points[i],x=pointX(p),z=pointZ(p),d=depthOf(p)+eyeOffset
-   radius=Math.max(radius,Math.hypot(x,z));min=Math.min(min,d);max=Math.max(max,d)
-   range=Math.max(range,Math.hypot(x,z,d))
-   for(const [tx,tz,h] of candle.shapes[(sizes?.[i]??4)-1]){
-     const X=x+tx/16-.5,Z=z+tz/16-.5,A=d-h/16,r=1/16
-     const row=(a,b)=>Math.ceil(1919.5+F*(a*c-b*s)/(a*s+b*c))
-     const D=A*s+(Z-r)*c,E=d*s+(Z+r)*c
-     const left=Math.max(0,Math.floor(1920-F*(X+r)/(X+r>0?D:E)))
-     const right=Math.min(N,Math.ceil(1920-F*(X-r)/(X-r>0?E:D)))
-     for(let y=Math.max(0,Math.min(row(A,Z+r),row(d,Z+r))),end=Math.min(N,Math.max(row(A,Z-r),row(d,Z-r)));y<end;y++){
-       const v=(y-1919.5)/F,dy=s+v*c,dz=c-v*s
-       const top=A/dy,enter=Math.max(top,(Z-Math.sign(dz)*r)/dz),exit=Math.min(d/dy,(Z+Math.sign(dz)*r)/dz)
-       if(enter>exit)continue
-       for(let j=left;j<right;j++){
-         const dx=(1919.5-j)/F,u=Math.sign(dx)*r,t=Math.max(enter,(X-u)/dx),k=y*N+j
-         if(t<=Math.min(exit,(X+u)/dx)&&t<depth[k]){
-           depth[k]=t;face[k]=(i+2)*8+(t===top?5:t===enter?4:3)
+ for(let y0=0;y0<N;y0+=H){
+   depth.fill(Infinity)
+   for(let i=0;i<points.length;i++){
+     const p=points[i],x=pointX(p),z=pointZ(p),d=depthOf(p)+eyeOffset
+     if(!y0){
+       radius=Math.max(radius,Math.hypot(x,z));min=Math.min(min,d);max=Math.max(max,d)
+       range=Math.max(range,Math.hypot(x,z,d))
+     }
+     if(Math.min(row(d-1,z+.5),row(d,z+.5))>=y0+H||
+        Math.max(row(d-1,z-.5),row(d,z-.5))<=y0)continue
+     for(const [tx,tz,h] of candle.shapes[(sizes?.[i]??4)-1]){
+       const X=x+tx/16-.5,Z=z+tz/16-.5,A=d-h/16,r=1/16
+       const D=A*s+(Z-r)*c,E=d*s+(Z+r)*c
+       const left=Math.max(0,Math.floor(1920-F*(X+r)/(X+r>0?D:E)))
+       const right=Math.min(N,Math.ceil(1920-F*(X-r)/(X-r>0?E:D)))
+       for(let y=Math.max(y0,Math.min(row(A,Z+r),row(d,Z+r))),end=Math.min(y0+H,Math.max(row(A,Z-r),row(d,Z-r)));y<end;y++){
+         const v=(y-1919.5)/F,dy=s+v*c,dz=c-v*s
+         const top=A/dy,enter=Math.max(top,(Z-Math.sign(dz)*r)/dz),exit=Math.min(d/dy,(Z+Math.sign(dz)*r)/dz)
+         if(enter>exit)continue
+         for(let j=left;j<right;j++){
+           const dx=(1919.5-j)/F,u=Math.sign(dx)*r,t=Math.max(enter,(X-u)/dx),k=y*N+j
+           if(t<=Math.min(exit,(X+u)/dx)&&t<depth[k-y0*N]){
+             depth[k-y0*N]=t;face[k]=(i+2)*8+(t===top?5:t===enter?4:3)
+           }
          }
        }
      }
    }
- }
 
- const sky=[135,206,235],target=new Float32Array(P*3);
+ }
+ const sky=boxSky,target=new Float32Array(P*3);
  const areas=new Uint32Array(points.length*3);
  for(let p=0;p<P;p++){
    const [r,g,b,a]=pixels.subarray(4*p,4*p+4);
@@ -504,15 +589,15 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset},candle,recolor){
    }
    return rgb;
  }
- const before=draw(colors);
+ const before=colors?draw(colors):null;
  out.faceAreas=areas;
  out.box=before;
  if(recolor){
-   out.topColors=colors;
-   out.topPreview=preview.slice();
-   out.colors=fit(face,points.length,target,candle.palette,15,2,2,10,()=>{},sky);
+   if(colors){out.topColors=colors;out.topPreview=preview.slice()}
+   out.colors=fit(face,points.length,target,candle.palette,15,2,2,10,report,sky,plan);
    out.box=draw(out.colors);
-   out.before=before;
+   if(before)out.before=before;
+   let covered=0;
    for(let p=0;p<P;p++){
      let hits=0,r=0,g=0,b=0;
      for(let y=0;y<15;y++){
@@ -522,8 +607,10 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset},candle,recolor){
          hits++;r+=col[0];g+=col[1];b+=col[2];
        }
      }
-     if(hits)preview.set([r/hits,g/hits,b/hits],4*p);
+     covered+=hits;
+     if(hits)preview.set([r/hits,g/hits,b/hits,255*hits/225],4*p);
    }
+   out.coverage=covered/225/plan.area;
    delete out.topGrid;
  }
  Object.assign(out,{radius,min,max,range,boxMs:performance.now()-start});

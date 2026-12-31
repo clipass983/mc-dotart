@@ -16,7 +16,7 @@
 <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 13V2m-5 5 5-5 5 5M2 12v5h16v-5"/></svg>
 <input id="file" type="file" accept="image/*"></label>
 <div id="imageError" role="alert"></div>
-<small>透明な部分は背景として扱います。設定を変えると自動で再計算します。</small>
+<small>縮小後のαが128未満なら背景、128〜254なら空色と合成して配置します。設定を変えると自動で再計算します。</small>
 <h3>絵の作り方</h3>
 <div class="row"><label for="budget">配置ブロック上限</label><input id="budget" type="number" min="1000" max="400000" value="200000" required></div>
 <input aria-label="配置ブロック上限の調整" type="range" id="amount" min="1000" max="400000" step="1000" value="200000">
