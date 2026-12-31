@@ -56,11 +56,12 @@ function checkedBounds(points){
 function blockIndex(p,b){
   return ((-depthOf(p)-b.y0)*b.l+pointZ(p)-b.z0)*b.w+pointX(p)-b.x0;
 }
-async function schem({points,colors},model,k,version){
-  const b=checkedBounds(points),states=model.palette.map((_,i)=>'minecraft:'+model.state(i,k));
+async function schem({points,colors,sizes},model,version){
+  const b=checkedBounds(points),states=[];
+  for(let i=0;i<model.palette.length;i++)for(let k=1;k<=4;k++)states.push('minecraft:'+model.state(i,k));
   const data=new Uint8Array(b.w*b.h*b.l);
   for(let i=0;i<points.length;i++){
-    data[blockIndex(points[i],b)]=colors[i]+1;
+    data[blockIndex(points[i],b)]=colors[i]*4+sizes[i];
   }
   const palette=[['minecraft:air',NBT.int,0],...states.map((s,i)=>[s,NBT.int,i+1])];
   return gzip(nbtWriter().root('Schematic',[
@@ -71,18 +72,19 @@ async function schem({points,colors},model,k,version){
     ['BlockData',7,data]
   ]));
 }
-async function litematic({points,colors},model,k,version){
+async function litematic({points,colors,sizes},model,version){
   const b=checkedBounds(points),volume=b.w*b.h*b.l;
-  const palette=[{name:'minecraft:air'},...model.palette.map((_,i)=>{
+  const palette=[{name:'minecraft:air'}];
+  for(let i=0;i<model.palette.length;i++)for(let k=1;k<=4;k++){
     const s=model.state(i,k),m=s.match(/^([a-z_]+)(?:\[(.*)\])?$/);
     const props=m[2]?m[2].split(',').map(p=>p.split('=')):[];
-    return {name:'minecraft:'+m[1],props};
-  })];
+    palette.push({name:'minecraft:'+m[1],props});
+  }
   const bits=Math.max(2,Math.ceil(Math.log2(palette.length)));
   const longs=new BigInt64Array(Math.ceil(volume*bits/64));
   for(let i=0;i<points.length;i++){
     const idx=blockIndex(points[i],b),bit=idx*bits,word=bit>>6,off=bit&63;
-    const v=BigInt(colors[i]+1);
+    const v=BigInt(colors[i]*4+sizes[i]);
     longs[word]|=v<<BigInt(off);
     if(off+bits>64)longs[word+1]|=v>>BigInt(64-off);
   }

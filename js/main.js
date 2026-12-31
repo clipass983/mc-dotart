@@ -6,7 +6,7 @@ source.width=source.height=256;
 const input=source.getContext('2d',{willReadFrequently:true});
 const statusText=$('status'),download=$('download'),spinner=$('spinner');
 let bg=[189,215,245];
-let k=candle.defaultVariant,sample=true,result,worker,timer,revision=0,showSource=false,imageState='loading',solid=false,yaw=.6,pitch=.5;
+let sample=true,result,worker,timer,revision=0,showSource=false,imageState='loading',solid=false,yaw=.6,pitch=.5;
 const labels=['配置数','描画距離','半径','高さ','被覆率'];
 function stats(values=[]){
   $('stats').replaceChildren(...labels.map((name,i)=>{
@@ -31,10 +31,10 @@ function view(original){
     ctx.putImageData(img,0,0);
   }
   else{
-    const img=new ImageData(256,256),src=result.preview;
+    const img=new ImageData(256,256),src=result.preview,box=result.boxImage;
     for(let i=0;i<65536;i++){
       const a=src[4*i+3]/255;
-      for(let c=0;c<3;c++)img.data[4*i+c]=src[4*i+c]*a+bg[c]*(1-a);
+      for(let c=0;c<3;c++)img.data[4*i+c]=box[3*i+c]*a+bg[c]*(1-a);
       img.data[4*i+3]=255;
     }
     ctx.putImageData(img,0,0);
@@ -99,7 +99,7 @@ function update(){
       stats([result.points.length.toLocaleString('en-US'),g.chunks+' ch',g.radius,g.height,(100*result.coverage).toFixed(2)+'%']);
       if(min>max)error='配置が高すぎるため視点を移動しても収まりません。上限や縦画角を下げてください。';
       else if(y<min||y>max)error='視点Yは '+min+'〜'+max+' にしてください。';
-      else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 90';
+      else if(zip)$('tp').textContent='/tp @s '+(x+.5)+' '+(y-1.62).toFixed(2)+' '+(z+.5)+' 0 85';
     }
     statusText.textContent=error||issue||saveError||(result.ms?'完了 '+(result.ms/1000).toFixed(2)+' s':'変換済み');
   }
@@ -125,18 +125,20 @@ function convert(){
     if(data.phase){statusText.textContent=data.phase;return}
     worker?.terminate();spinner.hidden=true;
     if(!data.points?.length)return fail(data.error||'配置できません');
-    result={...data,box:bounds(data.points)};view(showSource);update();
+    result={...data,box:bounds(data.points),boxImage:data.boxImage||Uint8ClampedArray.from(data.box)};view(showSource);update();
   }
   timer=setTimeout(async()=>{
-    if(sample && budget===200000 && fov===44 && k===candle.defaultVariant){
+    if(sample && budget===200000 && fov===44){
       try{
-        const buf=await (await fetch('assets/sample.bin?v=5')).arrayBuffer();
+        const buf=await (await fetch('assets/sample.bin?v=6')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
-        if(buf.byteLength===12+count*5+262144)return finish({
+        if(buf.byteLength===12+count*6+458752)return finish({
           coverage:head.getFloat64(0,true),
           points:new Uint32Array(buf,12,count),
           colors:new Uint8Array(buf,12+count*4,count),
-          preview:new Uint8ClampedArray(buf,12+count*5)
+          sizes:new Uint8Array(buf,12+count*5,count),
+          preview:new Uint8ClampedArray(buf,12+count*6,262144),
+          boxImage:new Uint8ClampedArray(buf,12+count*6+262144,196608)
         });
       }catch{} // キャッシュがなければその場で計算する
     }
@@ -145,19 +147,9 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('計算エラー')};
-      worker.postMessage({budget,k,fov,sample,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({budget,fov,sample,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
-}
-for(const i of candle.variants){
-  const b=document.createElement('button');b.type='button';b.textContent=i;
-  b.setAttribute('aria-label',i+'本束');b.setAttribute('aria-pressed',i===k);
-  b.onclick=()=>{
-    k=i;
-    for(const btn of $('bundle').children)btn.setAttribute('aria-pressed',btn===b);
-    convert();
-  };
-  $('bundle').append(b);
 }
 for(const [a,b] of [['budget','amount'],['fov','angle']]){
   $(a).oninput=()=>{$(b).value=$(a).value;convert()};
@@ -228,12 +220,12 @@ for(const b of document.querySelectorAll('#format button'))
   };
 download.onclick=async()=>{
   if(download.disabled||saving||!result)return;
-  const fmt=format,data=result,bundle=k,position=coords(),v=version();
+  const fmt=format,data=result,position=coords(),v=version();
   saving=true;saveError='';update();
   try{
-    const blob=fmt==='datapack'?datapack(data,candle,bundle,...position,v)
-      :fmt==='schem'?await schem(data,candle,bundle,v)
-      :await litematic(data,candle,bundle,v);
+    const blob=fmt==='datapack'?datapack(data,candle,...position,v)
+      :fmt==='schem'?await schem(data,candle,v)
+      :await litematic(data,candle,v);
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
     link.download='mc-dotart.'+(fmt==='datapack'?'zip':fmt);

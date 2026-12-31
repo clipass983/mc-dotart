@@ -1,13 +1,15 @@
 const P=65536;
-function optimize({pixels,budget,k,fov,sample},model){
-  const near=budget<=50000?40:60,passes=2,rounds=10,loss=0,far=400;
-  const res=15,smoothWeight=2;
-  const start=performance.now(), {shape,maxHeight}=model.projection(k), pal=model.palette;
-  const fg=new Uint8Array(P), target=new Float32Array(P*3);
+function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true},model){
+  if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
+  const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
+  const near=budget<=50000?40:budget<=100000?60:64, far=400;
+  const res=15;
+  const start=performance.now(), {shape}=model.projection(mixed?4:k);
+  const fg=new Uint8Array(P);
   let area=0;
   for(let i=0;i<P;i++){
     let sum=0;
-    for(let c=0;c<3;c++) sum+=target[i*3+c]=pixels[4*i+c];
+    for(let c=0;c<3;c++) sum+=pixels[4*i+c];
     if(pixels[4*i+3]>=128 && (!sample || sum>60)) { fg[i]=1; area++; }
   }
   if(!area) throw Error('不透明な部分がありません');
@@ -19,181 +21,172 @@ function optimize({pixels,budget,k,fov,sample},model){
   report('配置を計算中',0);
   const focal=128/Math.tan(fov*Math.PI/360);
 
-  let sub,n,grid;
-  // 投影した区間を軸ごとに覚えておく。同じ深さで使い回す
-  const stride=4*shape.length, spans=new Int16Array(401*1024*stride);
-  function reset(s,placing=false){
-    sub=s; n=s*256; grid=placing ? new Uint8Array(n*n) : new Int32Array(n*n);
-    for(let d=near;d<=far;d++){
-      const h=Math.floor(d*128/focal);
-      for(let j=0;j<shape.length;j++){
-        const t=shape[j],scale=focal*s/(16*d-t[2]),r=scale*model.halfWidth;
-        for(let a=-h;a<=h;a++){
-          const q=((d*1024+a+512)*stride)+4*j;
-          for(let axis=0;axis<2;axis++){
-            const u=n*.5-.5-(16*a+t[axis]-8)*scale;
-            spans[q+axis*2]=Math.max(0,Math.ceil(u-r));
-            spans[q+axis*2+1]=Math.min(n,Math.ceil(u+r));
+  const sub=res,n=sub*256,grid=new Uint8Array(n*n);
+  for(let p=0;p<P;p++)if(fg[p])for(let y=0;y<sub;y++){
+    const a=((p>>8)*sub+y)*n+(p&255)*sub;
+    grid.fill(1,a,a+sub);
+  }
+  // d は目からブロック底までの鉛直差。光軸方向の距離で候補を分ける。
+  const layers=[];
+  {
+    for(let d=1;d<512;d++)for(let z=-511;z<512;z++){
+      const D=d*sin+z*cos, v=d*cos-z*sin;
+      if(D<40||D>=far+1||Math.abs(v)>D*128/focal+1)continue;
+      (layers[Math.floor(D)]??=[]).push([d,z,D]);
+    }
+  }
+  // 天面の両端を投影し、各走査線の中心で水平倍率を求める。
+  // 次の prepare 呼び出しまで有効。候補ごとの配列生成を避ける。
+  const rowSet=[[],[],[],[],[]];
+  function prepare(d,z,only){
+
+    for(let count=mixed?1:k;count<=(mixed?4:k);count++){
+      if(only&&count!==only)continue;
+      const lines=rowSet[count];lines.length=0;
+      const F=focal*sub, mid=n/2-.5;
+      for(const [tx,tz,h] of model.shapes[count-1]){
+        const a=d-h/16,b=z+tz/16-.5,r=model.halfWidth/16;
+        const row=u=>Math.ceil(mid+F*(a*cos-u*sin)/(a*sin+u*cos));
+        for(let y=Math.max(0,row(b+r)),end=Math.min(n,row(b-r));y<end;y++){
+          const scale=(F*sin+(y-mid)*cos)/a;
+          lines.push(y*n,mid-(tx/16-.5+r)*scale,mid-(tx/16-.5-r)*scale,scale);
+        }
+      }
+    }
+    return rowSet;
+  }
+  const points=[],sizes=[];
+  // 8×8 標本ごとに未被覆数を管理。ゼロになったタイルは即座に除外。
+  const tiles=new Uint8Array(480*480);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)tiles[(y>>3)*480+(x>>3)]+=grid[y*n+x];
+  function empty(cx,cy,r){
+    const x0=Math.max(0,(cx-r)>>3),x1=Math.min(479,(cx+r)>>3);
+    for(let y=Math.max(0,(cy-r)>>3);y<=Math.min(479,(cy+r)>>3);y++)
+      for(let x=x0;x<=x1;x++)if(tiles[y*480+x])return false;
+    return true;
+  }
+
+  const counts=new Uint16Array(grid.length);
+  const used=new Set();
+  // [探索する最遠層, 新しく覆う標本数の下限]。最後だけ近距離を解禁する。
+  const phases=[[90,130],[115,75],[145,38],[170,16],[210,5],[far,1],[near-1,1]];
+  for(const [phase,[limitD,threshold]] of phases.entries()){
+    const first=limitD<near?40:near;
+    for(let depth=first;depth<=limitD && points.length<budget*1.6;depth++){
+      if((depth-first)%32===0){
+
+        report('配置を計算中',.4*(phase+(depth-first)/(limitD-first+1))/phases.length);
+      }
+      for(const [d,z,D] of layers[depth]||[]){
+        let lines;
+        const scale=sub*focal/D,cy=n/2+scale*(d*cos-z*sin);
+        // ろうそく端の中心からのずれは水平0.1875、鉛直0.375以下。
+        const radius=1+sub*focal*(.43+.43*(128/focal+1/D))/(D-.43);
+        const limit=Math.ceil(D*128/focal+1);
+        for(let x=-limit;x<=limit && points.length<budget*1.6;x++){
+          if(empty(n/2-scale*x,cy,radius))continue;
+          const code=(d<<20)+((z+512)<<10)+x+512;
+          if(used.has(code))continue;
+          lines??=prepare(d,z);
+          let best=threshold-1,choice=0;
+          for(let count=mixed?4:k;count>=(mixed?1:k);count--){
+            const a=lines[count];
+            let gain=0;
+            for(let q=0;q<a.length;q+=4){
+              const base=a[q],u=x*a[q+3],end=base+Math.min(n,Math.ceil(a[q+2]-u));
+              for(let j=base+Math.max(0,Math.ceil(a[q+1]-u));j<end;j++)gain+=grid[j];
+            }
+            if(gain>best){best=gain;choice=count}
+          }
+          if(!choice)continue;
+          points.push(code);used.add(code);
+          sizes.push(choice);
+          const a=lines[choice];
+          for(let q=0;q<a.length;q+=4){
+            const base=a[q],u=x*a[q+3],end=base+Math.min(n,Math.ceil(a[q+2]-u));
+            for(let j=base+Math.max(0,Math.ceil(a[q+1]-u));j<end;j++){
+              counts[j]++;
+              if(grid[j]){
+                tiles[((base/n)>>3)*480+((j-base)>>3)]--;
+                grid[j]=0;
+              }
+            }
           }
         }
       }
     }
-    for(let y=0;y<n;y++)for(let x=0;x<n;x++)grid[y*n+x]=fg[Math.floor(y/s)*256+Math.floor(x/s)];
   }
-  // X、Z（512を足す）と深さを10ビットずつ詰める
-  function score(code){
-    const base=depthOf(code)*1024*stride;
-    let x=base+(pointX(code)+512)*stride,z=base+(pointZ(code)+512)*stride+2,gain=0;
-    for(let j=0;j<shape.length;j++,x+=4,z+=4){
-      const left=spans[x],right=spans[x+1],end=spans[z+1];
-      for(let y=spans[z];y<end;y++)
-        for(let a=y*n+left,b=y*n+right;a<b;a++)gain+=values[bands[a]];
-    }
-    return gain;
-  }
-  function visit(code,fn){
-    const base=depthOf(code)*1024*stride;
-    let x=base+(pointX(code)+512)*stride,z=base+(pointZ(code)+512)*stride+2;
-    for(let j=0;j<shape.length;j++,x+=4,z+=4)
-      for(let y=spans[z];y<spans[z+1];y++)
-        for(let a=y*n+spans[x],b=y*n+spans[x+1];a<b;a++)fn(a);
-  }
-  function raster(code,paint){
-    const base=depthOf(code)*1024*stride;
-    let x=base+(pointX(code)+512)*stride,z=base+(pointZ(code)+512)*stride+2;
-    for(let j=0;j<shape.length;j++,x+=4,z+=4){
-      const left=spans[x],right=spans[x+1],end=spans[z+1];
-      for(let y=spans[z];y<end;y++)
-        for(let a=y*n+left,b=y*n+right;a<b;a++){
-          const id=grid[a];
-          if(!id)continue;
-          if(!paint && id>1 && --remaining[id]<=0)values[id]=1;
-          grid[a]=paint;
-        }
+  function visit(i,fn){
+    const code=points[i],x=pointX(code),a=prepare(depthOf(code),pointZ(code),sizes[i])[sizes[i]];
+    for(let q=0;q<a.length;q+=4){
+      const base=a[q],u=x*a[q+3],end=base+Math.min(n,Math.ceil(a[q+2]-u));
+      for(let j=base+Math.max(0,Math.ceil(a[q+1]-u));j<end;j++)fn(j);
     }
   }
-  // 配置の判定はプレビューと同じ15×15で行う。0は背景か被覆済み。
-  reset(res,true);
-  const bands=grid, weight=10, remaining=new Float64Array(20);
-  const values=Uint8Array.from({length:20},(_,id)=>
-    id===0 ? 0 : id===1 ? 2 : id<4 ? weight : id<12 ? 6 : 4);
-  const density=shape.length*(model.halfWidth*focal/(8*near))**2*budget/area;
-  const goal=Math.min(.95,.42+.20*density);
-  for(let i=0;i<P;i++){
-    if(!fg[i])continue;
-    const x=Math.abs((i&255)-127.5),y=Math.abs((i>>8)-127.5);
-    const a=Math.min(x,y),b=Math.max(x,y);
-    const d=(b-a)/Math.SQRT2,t=Math.abs(2*a-b)/Math.sqrt(5);
-    // 交差する所は軸、対角、1:2の順で1つに決める
-    const id=a<8 ? 2+Math.floor(a) : d<8 ? 10+Math.floor(d) : t<2 ? 18+Math.floor(t) : 1;
-    if(id===1)continue;
-    remaining[id]+=goal*sub*sub;
-    for(let j=0;j<sub;j++){
-      const p=((i>>8)*sub+j)*n+(i&255)*sub;
-      grid.fill(id,p,p+sub);
-    }
-  }
-  const bins=[];
-  function add(g,p){if(g)(bins[g]??=[]).push(p)}
-  let seed=42;
-  // その利得に届く深さだけ列挙する
-  let depth=near;
-  const bound=d=>weight*shape.length*Math.ceil(2*sub*focal*model.halfWidth/(16*d-maxHeight))**2;
-  const points=[];
-  const top=bound(near);
-  for(let g=top;g && points.length<budget;g--){
-    report('配置を計算中',.4*Math.max(points.length/budget,(top-g)/top));
-    while(depth<=far && bound(depth)>=g){
-      const h=Math.floor(depth*128/focal);
-      for(let z=-h;z<=h;z++)for(let x=-h;x<=h;x++){
-        const p=(depth<<20)+((z+512)<<10)+x+512;
-        add(score(p),p);
-      }
-      depth++;
-    }
-    const q=bins[g];
-    if(!q)continue;
-    while(q.length && points.length<budget){
-      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      const j=Math.floor(seed/4294967296*q.length), p=q[j];
-      q[j]=q[q.length-1]; q.pop();
-      const a=score(p);
-      if(a===g){raster(p,0); points.push(p)}
-      else add(a,p);
-    }
-    bins[g]=null;
-  }
-  report('配色を計算中',.4);
-  const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
-  reset(res);
-  for(const i of order)raster(points[i],i+2);
-  const colors=fit(grid,points.length,target,pal,res,smoothWeight,passes,rounds,report);
-  // 遠方から再描画。元々の最前面だけ調べれば、背後の採否は既に確定している。
-  const front=grid, keep=[];
-  grid=new Int32Array(n*n);
-  
+  // 近い束から、取り除いても前景の被覆が変わらないものを間引く。
+  const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[a])-depthOf(points[b]));
   for(const i of order){
-    let holes=0,different=false;
-    visit(points[i],a=>{
-      if(front[a]!==i+2)return;
-      if(!grid[a])holes++;
-      else if(colors[grid[a]-2]!==colors[i])different=true;
-    });
-    if(!different && holes<=loss)continue;
-    visit(points[i],a=>{if(front[a]>=2)grid[a]=i+2});
-    keep.push(i);
+    let unique=false;
+    visit(i,j=>{if(counts[j]===1&&fg[Math.floor(j/n/15)*256+Math.floor(j%n/15)])unique=true});
+    if(!unique){
+      visit(i,j=>counts[j]--);
+      sizes[i]=0;
+    }
   }
-  keep.sort((a,b)=>a-b);
-  report('仕上げ中',.95);
-  const preview=new Uint8ClampedArray(P*4);
+  let excess=sizes.reduce((n,k)=>n+Number(k>0),0)-budget;
+  // 枠を超えた場合は単独で覆う標本が少ない束から再判定して外す。
+  for(let loss=1;excess>0;loss*=2){
+    for(const i of order){
+      if(!sizes[i])continue;
+      let unique=0;
+      visit(i,j=>{if(counts[j]===1&&fg[Math.floor(j/n/15)*256+Math.floor(j%n/15)])unique++});
+      if(unique>loss)continue;
+      visit(i,j=>counts[j]--);
+      sizes[i]=0;
+      if(!--excess)break;
+    }
+  }
+  let kept=0;
+  for(let i=0;i<points.length;i++)if(sizes[i]){
+    points[kept]=points[i];sizes[kept++]=sizes[i];
+  }
+  points.length=sizes.length=kept;
+  report('配色を計算中',.4);
+  const result={points:Uint32Array.from(points),sizes:Uint8Array.from(sizes),timings:{placement:performance.now()-start}};
+  // 天面は近い順に最初の色だけを記録。配置時の領域を再利用する。
+  const front=grid.fill(0);
+  const sorted=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
+  renderBoxes(result,{pixels,fov,pitch,sample,report},model,counts.buffer);
+  const preview=result.preview=new Uint8ClampedArray(P*4);
+  for(let t=sorted.length-1;t>=0;t--){
+    const i=sorted[t],id=result.colors[i]+1;
+    visit(i,j=>{if(!front[j])front[j]=id});
+  }
   let covered=0;
-  for(let i=0;i<P;i++){
-    let count=0,r=0,g=0,b=0;
-    for(let y=0;y<15;y++){
-      let a=((i>>8)*15+y)*n+(i%256)*15;
-      for(let j=a;j<a+15;j++)if(grid[j]>1){
-        const rgb=pal[colors[grid[j]-2]];
-        count++; r+=rgb[0]; g+=rgb[1]; b+=rgb[2];
+  for(let p=0;p<P;p++)if(fg[p]){
+    let hits=0,r=0,g=0,b=0;
+    for(let y=0;y<sub;y++){
+      const a=((p>>8)*sub+y)*n+(p&255)*sub;
+      for(let j=a;j<a+sub;j++)if(front[j]){
+        const rgb=model.palette[front[j]-1];
+        hits++;r+=rgb[0];g+=rgb[1];b+=rgb[2];
       }
     }
-    covered+=count;
-    // アルファに被覆率を入れる。隙間は画面側で背景色と重ねる
-    if(count)preview.set([r/count,g/count,b/count,255*count/225],4*i);
+    covered+=hits;
+    if(hits)preview.set([r/hits,g/hits,b/hits,255*hits/225],4*p);
   }
-  return {points:Uint32Array.from(keep,i=>points[i]),colors:Uint8Array.from(keep,i=>colors[i]),preview,coverage:covered/225/area,ms:performance.now()-start};
+  result.coverage=covered/225/area;
+  result.ms=performance.now()-start;
+  result.timings.preview=result.ms-result.timings.placement-result.boxMs;
+  return result;
 }
 
-// [A; W HA]の疎な列。Hは被覆した近傍で割ってある
 // 各列は1束。画素番号と、その画素での可視面積の割合を交互に格納する
-function fit(grid,m,target,pal,s,W,passes,rounds,report){
-  const totals=new Uint16Array(P);
-  const cols=Array.from({length:m},()=>[]), valid=new Uint8Array(P);
-  for(let p=0;p<P;p++){
-    if(!(p&4095))report('配色を計算中',.4+.05*p/P);
-    const counts=new Map();
-    let total=0;
-    for(let y=0;y<s;y++){
-      const a=((p>>8)*s+y)*256*s+(p%256)*s;
-      for(let j=a;j<a+s;j++){
-        const i=grid[j]-2;
-        if(i<0)continue;
-        counts.set(i,(counts.get(i)||0)+1); total++;
-      }
-    }
-    totals[p]=total;
-    if(total)valid[p]=1;
-    for(const [i,c] of counts)cols[i].push(p,c/total);
-  }
-  const residual=new Float32Array(P*6), den=new Uint8Array(P);
-  function neighbours(p,visit){
-    for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++){
-      const q=p+y*256+x;
-      if((p&255)+x>=0 && (p&255)+x<256 && valid[q])visit(q,(x?1:2)*(y?1:2));
-    }
-  }
-  for(let p=0;p<P;p++)if(valid[p]){
-    neighbours(p,(_,w)=>den[p]+=w);
-    for(let c=0;c<3;c++)residual[p*3+c]=-target[p*3+c];
+function fit(cols,target,pal,passes,rounds,report,background,totals,timings,buffer){
+  const start=performance.now(),m=cols.length;
+  const residual=new Float32Array(P*3);
+  for(let p=0;p<P;p++)if(totals[p]){
+    for(let c=0;c<3;c++)residual[p*3+c]=background[p*3+c]/totals[p]-target[p*3+c];
   }
   const colors=new Uint8Array(m);
   function best(r,g,b){
@@ -206,21 +199,16 @@ function fit(grid,m,target,pal,s,W,passes,rounds,report){
   }
   for(let i=0;i<m;i++){
     if(!(i&8191))report('配色を計算中',.45+.05*i/m);
-    const a=cols[i], smooth=new Map();
+    const a=cols[i];
     let r=0,g=0,b=0,mass=0;
     for(let j=0;j<a.length;j+=2){
       const p=a[j],w=a[j+1]; mass+=w;
       r+=w*target[p*3];g+=w*target[p*3+1];b+=w*target[p*3+2];
-      neighbours(p,(q,t)=>smooth.set(q,(smooth.get(q)||0)+W*w*t/den[q]));
     }
     if(!mass)continue;
     const rgb=pal[colors[i]=best(r/mass,g/mass,b/mass)];
     for(let j=0;j<a.length;j+=2)for(let c=0;c<3;c++)residual[a[j]*3+c]+=a[j+1]*rgb[c];
-    for(const [q,w] of smooth)a.push(P+q,w);
   }
-  for(let p=0;p<P;p++)if(valid[p])neighbours(p,(q,w)=>{
-    for(let c=0;c<3;c++)residual[(P+p)*3+c]+=W*w*residual[q*3+c]/den[p];
-  });
   for(let pass=0;pass<rounds;pass++){
     report('配色を計算中',.5+.15*pass/rounds);
     for(let i=0;i<m;i++){
@@ -236,7 +224,10 @@ function fit(grid,m,target,pal,s,W,passes,rounds,report){
       residual[a[j]*3+c]+=a[j+1]*(next[c]-old[c]);
   }
   }
-  if(passes)refine(cols,colors,target,pal,totals,passes,report);
+  const local=performance.now();
+  timings.fit=local-start;
+  refine(cols,colors,target,pal,totals,passes,report,background,buffer);
+  timings.refine=performance.now()-local;
   return colors;
 }
 
@@ -271,15 +262,14 @@ function de00([l,a,b],[L,A,B]){
 }
 
 // 色替えや2束の交換で変わる画素だけを比較する
-function refine(cols,colors,target,pal,totals,passes,report){
-  const sums=new Int32Array(P*3), goals=[], cost=new Float64Array(P)
+function refine(cols,colors,target,pal,totals,passes,report,background,buffer){
+  const sums=background, goals=[], cost=new Float64Array(P)
   const previous=new Int32Array(P).fill(-1), partner=new Int32Array(cols.length).fill(-1)
   for(let i=0;i<cols.length;i++){
     const a=cols[i]
     let largest=0
     for(let j=0;j<a.length;j+=2){
       const p=a[j]
-      if(p>=P){a.length=j;break}
       const n=a[j+1]=Math.round(a[j+1]*totals[p])
       if(n>largest && previous[p]>=0){partner[i]=previous[p];largest=n}
       previous[p]=i
@@ -287,16 +277,26 @@ function refine(cols,colors,target,pal,totals,passes,report){
     }
   }
   const rounded=new Uint8ClampedArray(3)
+  // 同一の目標色と丸め後の RGB に対する ΔE00 を再利用する。
+  // ラスタライズ済みの領域を使用。衝突時は両方の色を照合する。
+  const size=1<<20,keys=new Uint32Array(buffer,0,size).fill(0)
+  const inputs=new Uint32Array(buffer,4*size,size),values=new Float64Array(buffer,8*size,size)
+  const targets=new Uint32Array(P)
   function error(p,r,g,b,limit=Infinity){
     rounded[0]=r/totals[p];rounded[1]=g/totals[p];rounded[2]=b/totals[p]
+    const key=1+(rounded[0]<<16)+(rounded[1]<<8)+rounded[2],src=targets[p]
+    const slot=(Math.imul(key,0x9e3779b1)^Math.imul(src,0x85ebca6b))>>>12
+    if(keys[slot]===key&&inputs[slot]===src)return values[slot]
     const value=lab(rounded[0],rounded[1],rounded[2])
     // ΔE00 の明度項だけでも残りの許容量を超えれば棄却
     const L=goals[p][0],t=((L+value[0])/2-50)**2
     if(Math.abs(L-value[0])>(limit+1e-8)*(1+.015*t/Math.sqrt(20+t)))return Infinity
-    return de00(goals[p],value)
+    keys[slot]=key;inputs[slot]=src
+    return values[slot]=de00(goals[p],value)
   }
   for(let p=0;p<P;p++)if(totals[p]){
     const j=3*p
+    targets[p]=(target[j]<<16)+(target[j+1]<<8)+target[j+2]
     goals[p]=lab(target[j],target[j+1],target[j+2])
     cost[p]=error(p,sums[j],sums[j+1],sums[j+2])
   }
@@ -355,4 +355,82 @@ function refine(cols,colors,target,pal,totals,passes,report){
       colors[i]=colors[k];colors[k]=best
     }
   }
+}
+
+// 箱の前面を深度比較し、可視部分だけで配色する。face の下位3ビットは陰影×5。
+function renderBoxes(out,{pixels,fov,pitch,sample,report},candle,buffer){
+ const start=performance.now(),{points,sizes}=out;
+ const N=3840,F=1920/Math.tan(fov*Math.PI/360),s=Math.sin(pitch*Math.PI/180),c=Math.cos(pitch*Math.PI/180)
+ // 16画素行ずつ処理。深度と面番号を配置時の counts 領域に重ねる。
+ const H=240,len=N*H,depth=new Float64Array(buffer,0,len),face=new Int32Array(buffer,len*8,len);
+ const sky=[135,206,235],target=new Float32Array(P*3),areas=new Uint32Array(points.length*3);
+ const background=new Int32Array(P*3),totals=new Uint16Array(P);
+ const cols=Array.from({length:points.length},()=>[]);
+ let radius=0,min=Infinity,max=0,range=0
+ const row=(a,b)=>Math.ceil(1919.5+F*(a*c-b*s)/(a*s+b*c))
+ for(let y0=0;y0<N;y0+=H){
+   depth.fill(Infinity);face.fill(0);
+   for(let i=0;i<points.length;i++){
+     const p=points[i],x=pointX(p),z=pointZ(p),d=depthOf(p)
+     if(!y0){
+       radius=Math.max(radius,Math.hypot(x,z));min=Math.min(min,d);max=Math.max(max,d)
+       range=Math.max(range,Math.hypot(x,z,d))
+     }
+     // 全ての芯を含むブロックの上下界
+     if(Math.min(row(d-1,z+.5),row(d,z+.5))>=y0+H||
+        Math.max(row(d-1,z-.5),row(d,z-.5))<=y0)continue;
+     for(const [tx,tz,h] of candle.shapes[(sizes?.[i]??4)-1]){
+       const X=x+tx/16-.5,Z=z+tz/16-.5,A=d-h/16,r=1/16
+
+       const D=A*s+(Z-r)*c,E=d*s+(Z+r)*c
+       const left=Math.max(0,Math.floor(1920-F*(X+r)/(X+r>0?D:E)))
+       const right=Math.min(N,Math.ceil(1920-F*(X-r)/(X-r>0?E:D)))
+       for(let y=Math.max(y0,Math.min(row(A,Z+r),row(d,Z+r))),end=Math.min(y0+H,Math.max(row(A,Z-r),row(d,Z-r)));y<end;y++){
+         const v=(y-1919.5)/F,dy=s+v*c,dz=c-v*s
+         const top=A/dy,enter=Math.max(top,(Z-Math.sign(dz)*r)/dz),exit=Math.min(d/dy,(Z+Math.sign(dz)*r)/dz)
+         if(enter>exit)continue
+         for(let j=left;j<right;j++){
+           const dx=(1919.5-j)/F,u=Math.sign(dx)*r,t=Math.max(enter,(X-u)/dx),k=(y-y0)*N+j
+           if(t<=Math.min(exit,(X+u)/dx)&&t<depth[k]){
+             depth[k]=t;face[k]=(i+2)*8+(t===top?5:t===enter?4:3)
+           }
+         }
+       }
+     }
+   }
+
+   const first=y0/15*256;
+   for(let p=first;p<first+H/15*256;p++){
+     const [r,g,b,a]=pixels.subarray(4*p,4*p+4);
+     target.set([r,g,b],3*p);
+     let total=0;
+     if(a>=128&&(!sample||r+g+b>60)){
+       const weights=new Map();
+       for(let y=0;y<15;y++){
+         const j=(((p>>8)*15-y0)+y)*N+(p&255)*15;
+         for(let k=j;k<j+15;k++){
+           const id=face[k];
+           if(!id)continue;
+           const i=(id>>3)-2,w=id&7;
+           areas[i*3+5-w]++;
+           weights.set(i,(weights.get(i)||0)+w);total++;
+         }
+       }
+       for(const [i,w] of weights)cols[i].push(p,w/1125);
+     }
+     totals[p]=total?1125:0;
+     for(let j=0;j<3;j++)background[3*p+j]=5*(225-total)*sky[j];
+   }
+   report('配色を計算中',.4+.05*(y0+H)/N);
+ }
+ out.faceAreas=areas;
+ const fitStart=performance.now();
+ out.timings.raster=fitStart-start;
+ out.colors=fit(cols,target,candle.palette,4,6,report,background,totals,out.timings,buffer);
+ const drawStart=performance.now();
+ // refine が background に最終色の加重和を残す。空も含め分母は 225×5。
+ out.box=Float32Array.from(background,v=>v/1125);
+ out.timings.draw=performance.now()-drawStart;
+ Object.assign(out,{radius,min,max,range,boxMs:performance.now()-start});
+ return out;
 }
