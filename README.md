@@ -1,21 +1,21 @@
 # mc-dotart
 
-[日本語](README.ja.md) · [Research summary in Japanese](docs/research.md)
+[English](README.en.md) · [研究要約](docs/research.md)
 
-Turn an image into a Minecraft Java Edition 1.21.1 data pack. Viewed straight down from one position, the tops of unlit candles form a picture. Images stay in the browser.
+画像を Minecraft Java Edition 1.21.1 用データパックに変換します。指定した視点から真下を見ると、消灯したろうそくの天面が絵になります。画像はブラウザ内で処理します。
 
-## Build a picture
+## 使い方
 
-1. Run `python3 -m http.server 8000 --bind 127.0.0.1` in the project directory and open <http://127.0.0.1:8000/>. The default sample uses a cached result.
-2. Drop an image onto the thumbnail. Set the block budget, candles per block (1–4), vertical field of view and eye coordinates. Start with 200,000 blocks, four candles and 44°.
-3. Download the ZIP and place it intact in the world's `datapacks/` directory. **Use an empty world. The commands overwrite existing blocks.**
-4. With commands enabled, run `/reload`, then use the displayed `/tp` command in creative flight. Match the field of view and ensure the build area is loaded. Check the suggested render distance in chunks.
-5. Run `/function dotart:build` and stay there until the completion message. Each part places up to 4,096 blocks.
+1. プロジェクト直下で `python3 -m http.server 8000 --bind 127.0.0.1` を実行し、<http://127.0.0.1:8000/> を開きます。初期設定のサンプルは計算済みです。
+2. サムネイルに画像をドロップし、ブロック数の上限、1ブロックあたりの本数（束数）、縦画角、視点座標を指定します。初期値は20万ブロック、4本束、44°です。
+3. ZIPをダウンロードし、展開せずワールドの `datapacks/` に入れます。**配置先が上書きされるため、空のワールドを使ってください。**
+4. コマンドを有効にして `/reload` を実行し、クリエイティブの飛行中に画面の `/tp` コマンドで移動します。画角を設定値に合わせ、表示された描画距離を目安に配置範囲のチャンクを読み込みます。
+5. `/function dotart:build` を実行し、完了メッセージまでその場に留まります。最大4,096ブロックずつ配置されます。
 
-## How it works
+## 計算方法
 
-The image fits inside 256 × 256 pixels. At each candidate position the worker projects individual square tops in perspective. It greedily selects candidates by foreground coverage gain using 15 × 15 samples per pixel. Samples near the center axes, the diagonals and the 1:2 lines get extra weight until their strip reaches a target coverage, which thins the lattice lines. Nearer tops hide farther ones. Visible shares determine each block's contribution to the image.
+画像を縦横比を保って256×256画素に収めます。各候補位置でろうそくの天面を1本ずつ透視投影し、各画素を15×15点で調べ、前景の被覆の増分が大きい候補から順に採用します。中央の軸、対角、1:2方向の線の近くは、帯ごとの目標被覆に達するまで重みを上げて、格子の筋を薄くします。手前の天面による遮蔽を反映し、各ブロックが画素内で占める可視面積の比率を求めます。
 
-Ten passes adjust the 17-color assignment to reduce both RGB error and locally smoothed error. The preview composites the covered fraction over the chosen background color, so gaps show as background. Side faces, textures and in-game sampling can change the result. A central cross may remain visible.
+RGBの誤差と近傍で平滑化した誤差を合わせて小さくするよう、17色からの選択を10巡更新し、最後に色差ΔE00が下がる色替えと2束の色交換を2巡行います。見えていない束と、背後が同色で置き換えられる束は取り除きます。プレビューは被覆率の分だけ色を重ね、隙間は背景色で表示します。側面、テクスチャ、実機の描画処理によって見え方が変わり、中央に十字の筋が残ることがあります。
 
-Material definitions live in `js/materials/`. For another square-top material, supply shapes, half-width, default variant, RGB palette and block-state mapping through `defineMaterial`. Wire it into the page and worker and keep the sample cache specific to its original settings.
+正方形の天面を持つ素材を追加する場合は、`js/materials/` に形状、半幅、初期形状、RGBパレット、ブロック状態への変換を定義し、`defineMaterial` に渡します。ページとワーカーの両方で読み込み、サンプルキャッシュは元の素材と設定に限定します。

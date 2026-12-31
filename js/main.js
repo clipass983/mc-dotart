@@ -72,11 +72,13 @@ function convert(){
   timer=setTimeout(async()=>{
     if(sample && budget===200000 && fov===44 && k===candle.defaultVariant){
       try{
-        const buf=await (await fetch('assets/sample.bin?v=4')).arrayBuffer();
-        if(buf.byteLength===1262152)return finish({
-          coverage:new DataView(buf).getFloat64(0,true),
-          points:new Uint32Array(buf,8,budget),colors:new Uint8Array(buf,800008,budget),
-          preview:new Uint8ClampedArray(buf,1000008)
+        const buf=await (await fetch('assets/sample.bin?v=5')).arrayBuffer();
+        const head=new DataView(buf),count=head.getUint32(8,true);
+        if(buf.byteLength===12+count*5+262144)return finish({
+          coverage:head.getFloat64(0,true),
+          points:new Uint32Array(buf,12,count),
+          colors:new Uint8Array(buf,12+count*4,count),
+          preview:new Uint8ClampedArray(buf,12+count*5)
         });
       }catch{} // キャッシュがなければその場で計算する
     }
