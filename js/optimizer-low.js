@@ -4,7 +4,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const tilted=mixed||pitch!==90, sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
   // 混在時は平坦部の被覆を補うため、従来の開始距離60から5層手前も候補に入れる。
-  const near=budget<=50000?40:(mixed?55:60);
+  const baseNear=budget<=50000?40:(mixed?55:60);
   const passes=2,rounds=10,loss=0,far=Math.min(400,Math.max(80,farDepth||400));
   const res=15,smoothWeight=2;
   const start=performance.now(), {shape,maxHeight}=model.projection(mixed?4:k), pal=model.palette;
@@ -23,12 +23,13 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
   };
   report('配置を計算中',0);
   const focal=128/Math.tan(fov*Math.PI/360);
+  const near=mixed?projectionNear(baseNear,focal,sin,area,budget,shape,model.halfWidth):baseNear;
 
   let sub,n,grid;
   // 投影した区間を軸ごとに覚えておく。同じ深さで使い回す
   const stride=4*shape.length, spans=new Int16Array(tilted?0:401*1024*stride);
-  function reset(s,placing=false){
-    sub=s; n=s*256; grid=placing ? new Uint8Array(n*n) : new Int32Array(n*n);
+  function reset(s,Grid){
+    sub=s; n=s*256; grid=new Grid(n*n);
     if(!tilted)for(let d=near;d<=far;d++){
       const h=Math.floor(d*128/focal);
       for(let j=0;j<shape.length;j++){
@@ -157,7 +158,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     }
   }
   // 配置の判定はプレビューと同じ15×15で行う。0は背景か被覆済み。
-  reset(res,true);
+  reset(res,Uint8Array);
   const bands=grid, weight=10, remaining=new Float64Array(20);
   const values=Uint8Array.from({length:20},(_,id)=>
     id===0 ? 0 : id===1 ? 2 : id<4 ? weight : id<12 ? 6 : 4);
@@ -252,11 +253,13 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
   bins.length=layers.length=0;
   report('配色を計算中',.4);
   const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
-  reset(res);
+  // 大きな前景で候補が尽きた場合も、天面だけの仮配色を省く。
+  // 箱の面番号に再利用しない天面バッファは、束番号+2が収まれば16ビットでよい。
+  const direct=shade&&((far>300&&area>P*.4&&points.length<=area*2.5)||
+    (near<baseNear&&points.length===budget&&budget<=area*2.5));
+  reset(res,direct&&points.length<65535?Uint16Array:Int32Array);
   for(const i of order)raster(points[i],i+2,sizes[i]);
-  // 予算を使い切り、前景当たりの束が少ない場合は天面色による間引きを省く。
   // 最前面に一標本もない束だけ除き、箱の配色後に天面のRGBと被覆を同時に集計する。
-  const direct=shade&&far>300&&area>P*.4&&points.length===budget&&budget<=area*2.5;
   if(direct){
     rows.length=0;
     const index=new Uint32Array(points.length+2);
@@ -364,19 +367,26 @@ function fit(grid,m,target,pal,s,W,passes,rounds,report,sky=null,plan){
     }
     return id;
   }
+  // 平滑化の近傍は束をまたいで領域を再利用する。係数はすべて正なので
+  // 0 を未登録とみなせる。加算順も初出順も保つ。
+  const smooth=new Float64Array(P),touched=[];
   for(let i=0;i<m;i++){
     if(!(i&8191))report('配色を計算中',.45+.05*i/m);
-    const a=cols[i], smooth=new Map();
+    const a=cols[i];
     let r=0,g=0,b=0,mass=0;
     for(let j=0;j<a.length;j+=2){
       const p=a[j],w=a[j+1]; mass+=w;
       r+=w*target[p*3];g+=w*target[p*3+1];b+=w*target[p*3+2];
-      neighbours(p,(q,t)=>smooth.set(q,(smooth.get(q)||0)+W*w*t/den[q]));
+      neighbours(p,(q,t)=>{
+        if(!smooth[q])touched.push(q);
+        smooth[q]+=W*w*t/den[q];
+      });
     }
     if(!mass)continue;
     const rgb=pal[colors[i]=best(r/mass,g/mass,b/mass)];
     for(let j=0;j<a.length;j+=2)for(let c=0;c<3;c++)residual[a[j]*3+c]+=a[j+1]*rgb[c];
-    for(const [q,w] of smooth)a.push(P+q,w);
+    for(const q of touched){a.push(P+q,smooth[q]);smooth[q]=0}
+    touched.length=0;
   }
   for(let p=0;p<P;p++)if(valid[p])neighbours(p,(q,w)=>{
     for(let c=0;c<3;c++)residual[(P+p)*3+c]+=W*w*residual[q*3+c]/den[p];

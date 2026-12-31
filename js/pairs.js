@@ -218,11 +218,26 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
       }
     }
   }
+  // 1束が広い範囲を覆うと同じ組が隣接画素で繰り返し現れる。
+  // 前の評価開始後にどちらの束の画素も更新されていない場合だけ省略する。
+  const evaluated=cols.length*4<area?new Map():null
+  function unchanged(a,since){
+    for(let j=0;j<a.length;j+=2)if(stamp[a[j]]>since)return false
+    return true
+  }
   for(let p=0;p<P;p++){
     if(!(p&1023))report('配色を計算中',.85+.13*p/P)
     const base=p*width
     for(let v=base+1;v<base+width&&ids[v]>=0;v++)
-      for(let u=dense?v-1:base;u<v;u++)pair(ids[u],ids[v])
+      for(let u=dense?v-1:base;u<v;u++){
+        const i=ids[u],k=ids[v]
+        if(evaluated){
+          const key=i*cols.length+k,since=evaluated.get(key)
+          if(since&&unchanged(cols[i],since)&&unchanged(cols[k],since))continue
+          evaluated.set(key,tick)
+        }
+        pair(i,k)
+      }
   }
   // ペアに入らなかった束も含め、丸め前の色差で単色を再調整する。
   for(let i=cols.length-1;i>=0;i--)single(i)

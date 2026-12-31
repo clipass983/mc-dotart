@@ -4,8 +4,8 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
   // 浅い配置では最後に光軸距離30まで使う。10万帯は主走査も手前に寄せる。
-  const shallow=farDepth<=300,closest=shallow?30:40;
-  const near=shallow&&budget>=100000&&budget<150000?48:
+  const shallow=farDepth<=300;
+  const baseNear=shallow&&budget>=100000&&budget<150000?48:
     budget<=50000?40:budget<=100000?60:64;
   const far=Math.min(400,Math.max(80,farDepth||400));
   const res=15;
@@ -25,6 +25,8 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   };
   report('配置を計算中',0);
   const focal=128/Math.tan(fov*Math.PI/360);
+  const near=mixed?projectionNear(baseNear,focal,sin,area,budget,shape,model.halfWidth):baseNear;
+  const closest=Math.min(near,shallow?30:40);
 
   const sub=res,n=sub*256,grid=new Uint8Array(n*n);
   for(let p=0;p<P;p++)if(fg[p])for(let y=0;y<sub;y++){
@@ -175,9 +177,10 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   for(let loss=1;excess>0;loss=loss<16?loss+1:loss*2){
     for(const i of order)if(sizes[i]&&removeIfAllowed(i,loss)&&!--excess)break;
   }
-  // 間引きで開いた穴を奥の束の形状変更で補う。手前の輪郭を保ち、
-  // 同じ座標で前景の被覆が厳密に増えるときだけ入れ替える。
-  if(mixed&&trimmed){
+  // 通常は間引きで開いた穴を奥の束で補う。候補を使い切っても前景の
+  // 4%を超えて空くときは手前も再評価する。tiles は間引き前の未被覆数。
+  const sparse=points.length<budget&&tiles.reduce((a,b)=>a+b,0)>.04*area*sub*sub;
+  if(mixed&&(trimmed||sparse)){
     function update(a,x,delta){
       let changed=0;
       for(let q=0;q<a.length;q+=4){
@@ -193,7 +196,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
       const i=order[t],old=sizes[i];
       if(!old)continue;
       const p=points[i],d=depthOf(p),z=pointZ(p),x=pointX(p);
-      if((d+eyeOffset)*sin+z*cos<frontEnd+1)continue;
+      if(!sparse&&(d+eyeOffset)*sin+z*cos<frontEnd+1)continue;
       const lines=prepare(d,z);
       let best=update(lines[old],x,-1);
       for(let count=4;count;count--)if(count!==old){

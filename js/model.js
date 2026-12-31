@@ -14,6 +14,15 @@ const pointX=p=>(p&1023)-512;
 const pointZ=p=>((p>>>10)&1023)-512;
 const depthOf=p=>p>>>20;
 
+// 天面の合計投影面積を画面中央で見積もる。遠い候補や重なりの分も含め
+// 前景の3倍に届かないときだけ主走査を手前へ移す。過度な拡大を避けるため
+// 1ブロックの幅は32画素まで（15倍標本でも全形状の走査線が1ページに収まる）。
+function projectionNear(near,focal,sin,area,budget,shape,halfWidth){
+  const topArea=shape.length*(halfWidth/8)**2;
+  const distance=focal*Math.sqrt(topArea*sin*budget/(3*area));
+  return Math.min(near,Math.ceil(Math.max(focal/32,distance)));
+}
+
 // 1ブロックの投影幅（画素）。これを超えるときは、同じ色で塗る範囲を1本に絞る。
 // 近傍の前景RGBの標準偏差が大きいほど、奥まで制限する。中心が画面外に出る
 // 束にも対応するため、1画素の縁を持たせる。背景だけの領域では制限しない。
