@@ -125,6 +125,7 @@ $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('drag')};
 $('drop').ondragleave=()=>$('drop').classList.remove('drag');
 $('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('drag');load(e.dataTransfer.files[0])};
 let format='datapack';
+download.lastChild.textContent='データパックをダウンロード';
 // pack: datapack pack_format, data: DataVersion, litematic: format version
 const versions=[
   {pack:8,data:2975,litematic:6},
@@ -139,6 +140,7 @@ for(const b of document.querySelectorAll('#format button'))
     format=b.dataset.fmt;
     for(const o of document.querySelectorAll('#format button'))
       o.setAttribute('aria-pressed',o===b);
+    download.lastChild.textContent=b.textContent+'をダウンロード';
   };
 download.onclick=async()=>{
   download.disabled=true;
@@ -160,6 +162,11 @@ if($('thumb').complete && $('thumb').naturalWidth)loaded();
 function setBg(hex){
   bg=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
   $('bg').value=hex;
+  for(const b of document.querySelectorAll('#bgpresets button[data-bg]'))
+    b.setAttribute('aria-pressed',b.dataset.bg===hex);
+  $('bg').classList.toggle('selected',
+    ![...document.querySelectorAll('#bgpresets button[data-bg]')]
+      .some(b=>b.dataset.bg===hex));
   document.querySelector('canvas').style.background=hex;
   view(showSource);
 }

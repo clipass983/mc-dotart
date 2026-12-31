@@ -9,6 +9,7 @@ function optimize({pixels,budget,k,fov,sample},model){
     if(pixels[4*i+3]>=128 && (!sample || sum>60)) { fg[i]=1; area++; }
   }
   if(!area) throw Error('不透明な部分がありません');
+  postMessage({phase:'配置を計算中（1/2）'});
   const focal=128/Math.tan(fov*Math.PI/360);
   const near=Math.ceil(Math.max(80,Math.min(300,focal*Math.sqrt(shape.length*(model.halfWidth/8)**2*budget/(2.5*area)))));
   let sub,n,grid;
@@ -75,7 +76,7 @@ function optimize({pixels,budget,k,fov,sample},model){
     }
     bins[g]=null;
   }
-  postMessage({phase:'配色を計算中'});
+  postMessage({phase:'配色を計算中（2/2）'});
   const order=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>(points[b]>>>20)-(points[a]>>>20));
   function draw(s){
     reset(s);
