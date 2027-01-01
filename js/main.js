@@ -249,7 +249,7 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('変換が中断されました。配置上限や深さを小さくして再試行してください。')};
-      worker.postMessage({budget:quality?Math.min(budget*3,1200000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({budget:quality?Math.min(budget*4,1600000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }
