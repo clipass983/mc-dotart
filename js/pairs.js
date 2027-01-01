@@ -103,7 +103,7 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
   }
   const initial=count?sum/count:0
   // 全面に近い場合は2束、初期色差が小さければ第3束も試す。
-  const width=quality?4:dense&&initial>15?2:dense||large?3:4
+  const width=quality?6:dense&&initial>15?2:dense||large?3:4
   const ids=new Int32Array(P*width).fill(-1), weights=new Uint16Array(P*width)
   for(let i=0;i<cols.length;i++){
     const a=cols[i]

@@ -6,7 +6,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // 浅い配置では最後に光軸距離30まで使う。10万帯は主走査も手前に寄せる。
   const shallow=farDepth<=300;
   // 品質優先では手前の大きい束を置かず、奥の細かい束で色を混ぜる。
-  const baseNear=quality&&!shallow?180:
+  const baseNear=quality&&!shallow?100:
     shallow&&budget>=100000&&budget<150000?48:
     budget<=50000?40:budget<=100000?60:64;
   const far=Math.min(400,Math.max(80,farDepth||400));
@@ -93,16 +93,18 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // 最後にまだ空いている座標を奥から再訪する。
   // 大面積を埋める段階は奥の小さい投影を優先し、同点なら少ない本数を選ぶ。
   // 終盤は孤立した1標本を拾う前に、複数の穴をまとめて埋める。
-  const phases=[[near,90,130],[near,115,75],[near,145,38],[near,170,16],
+  // 品質優先は奥から置き、新しく覆う標本がある束だけ残す。
+  const phases=quality&&!shallow?[[far,near,1]]:
+    [[near,90,130],[near,115,75],[near,145,38],[near,170,16],
     [Math.max(closest,Math.ceil(near*.96)),frontEnd,24,true],
     [near,210,5],[near,far,3],[near,far,2],[near,far,1],[closest,frontEnd,1,true]];
   for(const [phase,[first,limitD,threshold,unlock]] of phases.entries()){
-    for(let depth=first;depth<=limitD && points.length<budget*1.6;depth++){
+    for(let depth=first;(first<=limitD?depth<=limitD:depth>=limitD) && points.length<budget*1.6;depth+=first<=limitD?1:-1){
       if((depth-first)%32===0){
 
         report('配置を計算中',.4*(phase+(depth-first)/(limitD-first+1))/phases.length);
       }
-      const plane=unlock||threshold>=75?limitD+first-depth:depth;
+      const plane=first>limitD?depth:unlock||threshold>=75?limitD+first-depth:depth;
       for(const [d,z,D] of layers[plane]||[]){
         let lines;
         const scale=sub*focal/D,cy=n/2+scale*((d+eyeOffset)*cos-z*sin);

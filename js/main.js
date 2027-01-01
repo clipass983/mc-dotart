@@ -216,7 +216,8 @@ function convert(){
   if(!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
   if(!$('fov').validity.valid)return fail('縦画角は30〜70°の整数で入力してください。');
   if(!$('pitch').validity.valid)return fail('見下ろし角度は60〜90°の整数で入力してください。');
-  const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value;
+  const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value,colorsAllowed=allowedColors();
+  if(!colorsAllowed.length)return fail('使う色を1つ以上選んでください。');
   const {farDepth,eyeOffset,maxDrop,minDrop,error}=placement();
   if(error)return fail('高さを確認');
   function finish(data){
@@ -229,7 +230,7 @@ function convert(){
   }
   timer=setTimeout(async()=>{
     if(id!==revision)return;
-    if(sample&&!quality&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
+    if(sample&&!quality&&colorsAllowed.length===17&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
       try{
         const buf=await (await fetch('assets/sample.bin?v=11')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
@@ -249,7 +250,7 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('変換が中断されました。配置上限や深さを小さくして再試行してください。')};
-      worker.postMessage({budget:quality?Math.min(budget*4,1600000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({budget:quality?Math.min(budget*10,4000000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,colorsAllowed,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }
@@ -264,9 +265,23 @@ function queueConversion(){
   view(true);
   inputTimer=setTimeout(convert,800);
 }
+const colorNames='無色 白 橙 赤紫 水色 黄 黄緑 桃 灰 薄灰 青緑 紫 青 茶 緑 赤 黒'.split(' ');
+for(let i=0;i<17;i++){
+  const label=document.createElement('label');
+  const box=document.createElement('input');
+  box.type='checkbox';box.checked=true;box.dataset.color=i;
+  box.onchange=queueConversion;
+  const swatch=document.createElement('span');
+  swatch.className='swatch';
+  swatch.style.background='rgb('+candle.palette[i].join(',')+')';
+  label.append(box,swatch,colorNames[i]);
+  $('colorSettings').append(label);
+}
+const allowedColors=()=>[...document.querySelectorAll('#colorSettings input:checked')].map(b=>+b.dataset.color);
+$('budgetDetail').oninput=()=>{$('budget').value=$('budgetDetail').value;$('amount').value=$('budgetDetail').value;queueConversion()};
 for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']]){
-  $(a).oninput=()=>{$(b).value=$(a).value;queueConversion()};
-  $(b).oninput=()=>{$(a).value=$(b).value;queueConversion()};
+  $(a).oninput=()=>{$(b).value=$(a).value;if(a==='budget')$('budgetDetail').value=$(a).value;queueConversion()};
+  $(b).oninput=()=>{$(a).value=$(b).value;if(a==='budget')$('budgetDetail').value=$(b).value;queueConversion()};
 }
 for(const id of ['x','z'])$(id).oninput=settingsChanged;
 for(const id of ['y','bottom'])$(id).oninput=()=>{queueConversion()};

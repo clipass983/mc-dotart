@@ -104,3 +104,9 @@ code{color:#252d28}
 @media(min-width:761px){section{align-self:start;position:sticky;top:12px}}
 #materials{display:block;text-align:center;padding:0 12px 14px;color:#222}
 #imageError:not(:empty){padding:9px 12px;border:1px solid var(--line);border-left:3px solid var(--green);color:#111;background:white;line-height:1.6;overflow-wrap:anywhere}
+
+#detailSettings{border-top:1px solid #ddd;padding-top:8px}
+#detailSettings summary{cursor:pointer;font-weight:600;padding:6px 0}
+#colorSettings{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin:8px 0}
+#colorSettings label{display:flex;align-items:center;gap:6px;font-size:13px}
+.swatch{display:inline-block;width:14px;height:14px;border:1px solid #bbb;border-radius:2px}
