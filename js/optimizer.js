@@ -5,7 +5,9 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
   // 浅い配置では最後に光軸距離30まで使う。10万帯は主走査も手前に寄せる。
   const shallow=farDepth<=300;
-  const baseNear=shallow&&budget>=100000&&budget<150000?48:
+  // 品質優先では手前の大きい束を置かず、奥の細かい束で色を混ぜる。
+  const baseNear=quality&&!shallow?140:
+    shallow&&budget>=100000&&budget<150000?48:
     budget<=50000?40:budget<=100000?60:64;
   const far=Math.min(400,Math.max(80,farDepth||400));
   const res=15;
