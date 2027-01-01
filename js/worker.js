@@ -8,14 +8,15 @@ onmessage=e=>{
     // 全角度は対称変換で下向き計算に落とす。
     const pitch=((e.data.pitch%360)+360)%360;
     let mode='none',eff=pitch;
-    if(pitch>90&&pitch<270){mode='mirrorX';eff=180-pitch}
-    else if(pitch>=270||pitch<30){mode='flipY';eff=pitch>=270?pitch-180:pitch+90}
+    if(pitch>90&&pitch<=180){mode='mirrorX';eff=180-pitch}
+    else if(pitch>180&&pitch<=270){mode='rot180';eff=pitch-180}
+    else if(pitch>270){mode='flipY';eff=360-pitch}
     if(eff<30)eff=30;
     if(eff>90)eff=90;
     if(mode!=='none'){
       const src=e.data.pixels,out=new Uint8ClampedArray(src.length);
       for(let y=0;y<256;y++)for(let x=0;x<256;x++){
-        const sx=mode==='mirrorX'?255-x:x,sy=mode==='flipY'?255-y:y;
+        const sx=mode==='mirrorX'||mode==='rot180'?255-x:x,sy=mode==='flipY'||mode==='rot180'?255-y:y;
         out.set(src.subarray((sy*256+sx)*4,(sy*256+sx)*4+4),(y*256+x)*4);
       }
       e.data.pixels=out;
@@ -26,12 +27,13 @@ onmessage=e=>{
       ?{...candle,palette:allowed.map(i=>candle.palette[i])}:candle;
     const out=optimize(e.data,model);
     if(model!==candle)for(let i=0;i<out.colors.length;i++)out.colors[i]=allowed[out.colors[i]];
-    if(mode==='mirrorX'){
+    if(mode==='mirrorX'||mode==='rot180'){
       for(let i=0;i<out.points.length;i++){
         const p=out.points[i],x=pointX(p);
         out.points[i]=(p&~1023)|((-x+512)&1023);
       }
-    }else if(mode==='flipY'){
+    }
+    if(mode==='flipY'||mode==='rot180'){
       for(let i=0;i<out.points.length;i++)out.points[i]|=0x80000000;
     }
     const {points,sizes,colors,preview,box,boxHits,coverage,ms}=out;

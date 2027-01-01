@@ -153,7 +153,7 @@ function update(){
   $('heightNote').textContent='このバージョンで置ける高さ: Y '+v.bottom+' 〜 '+v.top;
   $('relative').hidden=zip;
   $('relative').textContent=(format==='schem'?'WorldEditで読み込み、貼り付けます。':'Litematicaで読み込み、配置します。')+(standing()?'原点は床の3上です。':'原点は視点です。');
-  $('guide').textContent=standing()?'南向き（ヨー0°）、ピッチ'+angle+'°、縦画角'+$('fov').value+'°。床が完成してから中央に立ってください。':zip?'ZIPを展開せずワールドの datapacks に入れ、/reload 後に飛行中に移動してください。':'読み込み時は原点と貼り付け先の高さを確認してください。';
+  $('guide').textContent=standing()?'南向き（ヨー0°）、ピッチ'+angle+'°、縦画角（視野）'+$('fov').value+'°。床が完成してから中央に立ってください。':zip?'ZIPを展開せずワールドの datapacks に入れ、/reload 後に飛行中に移動してください。':'読み込み時は原点と貼り付け先の高さを確認してください。';
   $('tp').textContent='';
   $('materials').textContent='';
   const issue=zip?'':nbtError(result?.box);
@@ -214,7 +214,7 @@ function convert(){
   saveError='';
   fail('計算中');spinner.hidden=false;view(false);
   if(!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
-  if(!$('fov').validity.valid)return fail('縦画角は30〜70°の整数で入力してください。');
+  if(!$('fov').validity.valid)return fail('縦画角（視野）は30〜110°の整数で入力してください。');
   if(!$('pitch').validity.valid)return fail('見下ろし角度は0〜360°の整数で入力してください。');
   const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value,colorsAllowed=allowedColors();
   if(!colorsAllowed.length)return fail('使う色を1つ以上選んでください。');
