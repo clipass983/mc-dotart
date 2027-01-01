@@ -215,7 +215,7 @@ function convert(){
   fail('計算中');spinner.hidden=false;view(false);
   if(!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
   if(!$('fov').validity.valid)return fail('縦画角は30〜70°の整数で入力してください。');
-  if(!$('pitch').validity.valid)return fail('見下ろし角度は60〜90°の整数で入力してください。');
+  if(!$('pitch').validity.valid)return fail('見下ろし角度は0〜360°の整数で入力してください。');
   const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value,colorsAllowed=allowedColors();
   if(!colorsAllowed.length)return fail('使う色を1つ以上選んでください。');
   const {farDepth,eyeOffset,maxDrop,minDrop,error}=placement();
@@ -230,7 +230,7 @@ function convert(){
   }
   timer=setTimeout(async()=>{
     if(id!==revision)return;
-    if(sample&&!quality&&colorsAllowed.length===17&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
+    if(sample&&!quality&&colorsAllowed.length===17&&$('candleAuto').checked&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
       try{
         const buf=await (await fetch('assets/sample.bin?v=11')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
@@ -250,7 +250,7 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('変換が中断されました。配置上限や深さを小さくして再試行してください。')};
-      worker.postMessage({budget:quality?Math.min(budget*10,4000000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,colorsAllowed,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({budget:quality?Math.min(budget*10,4000000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,colorsAllowed,candleCap:$('candleAuto').checked?0:+$('candleCap').value,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }
@@ -278,10 +278,46 @@ for(let i=0;i<17;i++){
   $('colorSettings').append(label);
 }
 const allowedColors=()=>[...document.querySelectorAll('#colorSettings input:checked')].map(b=>+b.dataset.color);
-$('budgetDetail').oninput=()=>{$('budget').value=$('budgetDetail').value;$('amount').value=$('budgetDetail').value;queueConversion()};
+$('candleAuto').onchange=()=>{$('candleCapRow').hidden=$('candleAuto').checked;queueConversion()};
+$('candleCap').oninput=queueConversion;
+function updatePitchDiagram(){
+  const pitch=+$('pitch').value,fov=+$('fov').value;
+  const pt=a=>{
+    const r=a*Math.PI/180;
+    return (60+52*Math.cos(r)).toFixed(1)+' '+(60+52*Math.sin(r)).toFixed(1);
+  };
+  $('pitchRay').setAttribute('x2',pt(pitch).split(' ')[0]);
+  $('pitchRay').setAttribute('y2',pt(pitch).split(' ')[1]);
+  let d='M 60 60';
+  for(let a=pitch-fov/2;a<=pitch+fov/2;a+=2)d+=' L '+pt(a);
+  d+=' L '+pt(pitch+fov/2)+' Z';
+  $('fovSector').setAttribute('d',d);
+}
+let pitchTimer;
+function showPitchDiagram(anchor){
+  const overlay=$('pitchOverlay');
+  overlay.hidden=false;updatePitchDiagram();
+  if(anchor){
+    const r=anchor.getBoundingClientRect();
+    overlay.style.left=Math.max(8,Math.min(innerWidth-144,r.left+r.width/2-68))+'px';
+    overlay.style.top=Math.max(8,r.top-140)+'px';
+  }
+
+}
+$('pitch').addEventListener('input',e=>showPitchDiagram(e.target));
+$('pitchRange').addEventListener('input',e=>{$('pitch').value=$('pitchRange').value;showPitchDiagram(e.target)});
+$('pitchRange').addEventListener('pointerdown',e=>showPitchDiagram(e.target));
+$('fov').addEventListener('input',e=>showPitchDiagram(e.target));
+$('angle').addEventListener('input',e=>{$('fov').value=$('angle').value;showPitchDiagram(e.target)});
+$('angle').addEventListener('pointerdown',e=>showPitchDiagram(e.target));
+for(const id of ['pitchRange','angle']){
+  $(id).addEventListener('pointerup',()=>$('pitchOverlay').hidden=true);
+  $(id).addEventListener('pointercancel',()=>$('pitchOverlay').hidden=true);
+  $(id).addEventListener('blur',()=>$('pitchOverlay').hidden=true);
+}
 for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']]){
-  $(a).oninput=()=>{$(b).value=$(a).value;if(a==='budget')$('budgetDetail').value=$(a).value;queueConversion()};
-  $(b).oninput=()=>{$(a).value=$(b).value;if(a==='budget')$('budgetDetail').value=$(b).value;queueConversion()};
+  $(a).oninput=()=>{$(b).value=$(a).value;queueConversion()};
+  $(b).oninput=()=>{$(a).value=$(b).value;queueConversion()};
 }
 for(const id of ['x','z'])$(id).oninput=settingsChanged;
 for(const id of ['y','bottom'])$(id).oninput=()=>{queueConversion()};

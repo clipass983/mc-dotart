@@ -1,5 +1,5 @@
 const P=65536;
-function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1,quality=false},model){
+function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1,quality=false,candleCap=0},model){
   pixels=colorTargets(pixels,sample);
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
@@ -231,6 +231,16 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   }
   spans.length=offsets.length=0;
   points.length=sizes.length=kept;
+  if(candleCap){
+    let total=sizes.reduce((n,k)=>n+k,0);
+    // 奥の大きい束から本数を減らして上限に収める。
+    const farOrder=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
+    for(const i of farOrder){
+      if(total<=candleCap)break;
+      const cut=Math.min(sizes[i]-1,total-candleCap);
+      sizes[i]-=cut;total-=cut;
+    }
+  }
   report('配色を計算中',.4);
   const result={points:Uint32Array.from(points),sizes:Uint8Array.from(sizes),timings:{placement:performance.now()-start}};
   // 天面は近い順に最初の色だけを記録。配置時の領域を再利用する。

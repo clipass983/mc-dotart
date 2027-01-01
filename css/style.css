@@ -110,3 +110,7 @@ code{color:#252d28}
 #colorSettings{display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin:8px 0}
 #colorSettings label{display:flex;align-items:center;gap:6px;font-size:13px}
 .swatch{display:inline-block;width:14px;height:14px;border:1px solid #bbb;border-radius:2px}
+
+@media(max-width:760px){section{order:-1}main.wrap{display:flex;flex-direction:column}}
+
+#pitchOverlay{position:fixed;background:white;border:1px solid #bfc6c2;border-radius:3px;padding:8px;z-index:50;box-shadow:0 2px 10px rgba(0,0,0,.12)}
