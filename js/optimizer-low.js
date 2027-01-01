@@ -337,14 +337,14 @@ function fit(grid,m,target,pal,s,W,passes,rounds,report,sky=null,plan,mask){
     for(let y=0;y<s;y++){
       const a=((p>>8)*s+y)*256*s+(p%256)*s;
       for(let j=a;j<a+s;j++){
-        const id=grid[j],i=(sky?id>>3:id)-2;
+        const id=grid[j],i=(sky?id>>5:id)-2;
         if(i<0)continue;
-        counts.set(i,(counts.get(i)||0)+(sky?id&7:1)); total++;
+        counts.set(i,(counts.get(i)||0)+(sky?id&31:1)); total++;
       }
     }
     // 面の係数を整数化し、空の寄与は固定する。
-    totals[p]=sky&&total?5*s*s:total;
-    if(sky)for(let c=0;c<3;c++)background[p*3+c]=5*(s*s-total)*sky[c];
+    totals[p]=sky&&total?20*s*s:total;
+    if(sky)for(let c=0;c<3;c++)background[p*3+c]=20*(s*s-total)*sky[c];
     if(total)valid[p]=1;
     for(const [i,c] of counts)cols[i].push(p,c/totals[p]);
   }
@@ -570,7 +570,7 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan,report},candle,
          for(let j=left;j<right;j++){
            const dx=(1919.5-j)/F,u=Math.sign(dx)*r,t=Math.max(enter,(X-u)/dx),k=y*N+j
            if(t<=Math.min(exit,(X+u)/dx)&&t<depth[k-y0*N]){
-             depth[k-y0*N]=t;face[k]=(i+2)*8+(t===top?5:t===enter?4:3)
+             depth[k-y0*N]=t;face[k]=(i+2)*32+(t===top?20:t===enter?18:16)
            }
          }
        }
@@ -591,7 +591,7 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan,report},candle,
        const id=face[k];
        if(!id)continue;
        hits[p]++;
-       if(mask[p])areas[((id>>3)-2)*3+5-(id&7)]++;
+       if(mask[p])areas[((id>>5)-2)*3+(20-(id&31))/2]++;
      }
    }
  }
@@ -602,11 +602,11 @@ function renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan,report},candle,
      for(let y=0;y<15;y++){
        const j=((p>>8)*15+y)*N+(p&255)*15;
        for(let k=j;k<j+15;k++){
-         const id=face[k],col=id?candle.palette[palette[(id>>3)-2]]:sky,w=id?id&7:5;
+         const id=face[k],col=id?candle.palette[palette[(id>>5)-2]]:sky,w=id?id&31:20;
          r+=w*col[0];g+=w*col[1];b+=w*col[2];
        }
      }
-     rgb.set([r/1125,g/1125,b/1125],3*p);
+     rgb.set([r/4500,g/4500,b/4500],3*p);
    }
    return rgb;
  }

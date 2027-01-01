@@ -1,8 +1,8 @@
 // 箱での寄与が大きい上位2〜4束から、同じ画素を覆う2束を選ぶ。
 function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,budget=0,farDepth=0,quality=false}={}){
   // 箱の加重和の分母は 225×5。出力と同じ単精度にしてから線形化する。
-  const linear=Float64Array.from({length:255*1125+1},(_,i)=>{
-    const v=Math.fround(i/1125)/255
+  const linear=Float64Array.from({length:255*4500+1},(_,i)=>{
+    const v=Math.fround(i/4500)/255
     return v<=.04045?v/12.92:((v+.055)/1.055)**2.4
   })
   const cost=new Float64Array(P)
@@ -37,7 +37,7 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
       if(!ids.has(key)){
         const table=new Float32Array(17**3)
         for(let i=0;i<table.length;i++){
-          const coord=x=>Math.round(255*(Math.floor(x)%17)/16*1125)
+          const coord=x=>Math.round(255*(Math.floor(x)%17)/16*4500)
           table[i]=error(p,coord(i),coord(i/17),coord(i/289))
         }
         ids.set(key,tables.length);tables.push(table)
@@ -65,14 +65,14 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
       rgb[k]=v
       const x=g*(A-a),y=B-b
       return [(L-l)/(1+.015*t/Math.sqrt(20+t)),(x*Math.cos(h)+y*Math.sin(h))/(1+.045*C),
-        (y*Math.cos(h)-x*Math.sin(h))/(1+.015*T*C)].map(u=>u/(step*1125))
+        (y*Math.cos(h)-x*Math.sin(h))/(1+.015*T*C)].map(u=>u/(step*4500))
     })
     const dot=(i,k)=>vectors[i].reduce((s,v,n)=>s+v*vectors[k][n],0)
-    params.set([rgb[0]*1125,rgb[1]*1125,rgb[2]*1125,dot(0,0),dot(1,1),dot(2,2),2*dot(0,1),2*dot(0,2),2*dot(1,2)],p*9)
+    params.set([rgb[0]*4500,rgb[1]*4500,rgb[2]*4500,dot(0,0),dot(1,1),dot(2,2),2*dot(0,1),2*dot(0,2),2*dot(1,2)],p*9)
   }
   function estimate(p,R,G,B){
     if(indexOf[p]>=0){
-      const step=255*1125/16,lut=tables[indexOf[p]],r=R/step,g=G/step,b=B/step
+      const step=255*4500/16,lut=tables[indexOf[p]],r=R/step,g=G/step,b=B/step
       const u=Math.min(15,r|0),v=Math.min(15,g|0),w=Math.min(15,b|0)
       const i=u+17*v+289*w,x=r-u,y=g-v,z=b-w
       const lo=(lut[i]*(1-x)+lut[i+1]*x)*(1-y)+(lut[i+17]*(1-x)+lut[i+18]*x)*y

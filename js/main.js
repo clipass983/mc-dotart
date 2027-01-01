@@ -231,7 +231,7 @@ function convert(){
     if(id!==revision)return;
     if(sample&&!quality&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
       try{
-        const buf=await (await fetch('assets/sample.bin?v=10')).arrayBuffer();
+        const buf=await (await fetch('assets/sample.bin?v=11')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
         if(buf.byteLength===12+count*6+458752+65536)return finish({
           coverage:head.getFloat64(0,true),
