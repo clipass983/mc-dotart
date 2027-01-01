@@ -1,5 +1,5 @@
 const P=65536;
-function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1},model){
+function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1,quality=false},model){
   pixels=colorTargets(pixels,sample);
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
@@ -232,7 +232,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // 天面は近い順に最初の色だけを記録。配置時の領域を再利用する。
   const front=grid.fill(0);
   const sorted=Uint32Array.from(points,(_,i)=>i).sort((a,b)=>depthOf(points[b])-depthOf(points[a]));
-  renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset,report,plan:{area,budget,farDepth}},model,counts.buffer);
+  renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset,report,plan:{area,budget,farDepth,quality}},model,counts.buffer);
   const preview=result.preview=new Uint8ClampedArray(P*4);
   for(let t=sorted.length-1;t>=0;t--){
     const i=sorted[t],id=result.colors[i]+1;

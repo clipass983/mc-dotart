@@ -216,7 +216,7 @@ function convert(){
   if(!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
   if(!$('fov').validity.valid)return fail('縦画角は30〜70°の整数で入力してください。');
   if(!$('pitch').validity.valid)return fail('見下ろし角度は60〜90°の整数で入力してください。');
-  const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value;
+  const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value;
   const {farDepth,eyeOffset,maxDrop,minDrop,error}=placement();
   if(error)return fail('高さを確認');
   function finish(data){
@@ -229,7 +229,7 @@ function convert(){
   }
   timer=setTimeout(async()=>{
     if(id!==revision)return;
-    if(sample&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
+    if(sample&&!quality&&budget===200000&&fov===44&&pitch===85&&farDepth>=400&&!eyeOffset){
       try{
         const buf=await (await fetch('assets/sample.bin?v=10')).arrayBuffer();
         const head=new DataView(buf),count=head.getUint32(8,true);
@@ -249,7 +249,7 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('変換が中断されました。配置上限や深さを小さくして再試行してください。')};
-      worker.postMessage({budget,fov,pitch,farDepth,eyeOffset,minDrop,maxDrop,sample,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }
@@ -349,6 +349,7 @@ $('glass').onchange=()=>{
   convert();
 };
 $('width').onchange=settingsChanged;
+$('quality').onchange=convert;
 $('version').onchange=()=>{
   const b=$('bottom');
   if(b.valueAsNumber<version().bottom)b.value=version().bottom;

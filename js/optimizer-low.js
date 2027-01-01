@@ -1,5 +1,5 @@
 const P=65536;
-function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1},model){
+function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1,quality=false},model){
   pixels=colorTargets(pixels,sample);
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const tilted=mixed||pitch!==90, sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
@@ -274,7 +274,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     points.length=sizes.length=m;
     const out={points:Uint32Array.from(points),sizes:Uint8Array.from(sizes),topGrid:grid,
       preview:new Uint8ClampedArray(P*4),ms:performance.now()-start};
-    renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan:{area,budget,farDepth},report},model,true,new Int32Array(n*n));
+    renderBoxes(out,{pixels,fov,pitch,sample,eyeOffset,plan:{area,budget,farDepth,quality},report},model,true,new Int32Array(n*n));
     return out;
   }
   const colors=fit(grid,points.length,target,pal,res,smoothWeight,passes,rounds,
@@ -319,7 +319,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,shade=true,f
     for(let j=0;j<grid.length;j++)grid[j]=index[grid[j]];
     result.topGrid=grid;
   }
-  if(shade)renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset,plan:{area,budget,farDepth},report:(label,f)=>report(label,.6+(f-.4)*.65)},model,true,front);
+  if(shade)renderBoxes(result,{pixels,fov,pitch,sample,eyeOffset,plan:{area,budget,farDepth,quality},report:(label,f)=>report(label,.6+(f-.4)*.65)},model,true,front);
   return result;
 }
 

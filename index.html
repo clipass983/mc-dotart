@@ -27,6 +27,8 @@
 <input aria-label="見下ろし角度の調整" type="range" id="pitchRange" min="60" max="90" value="85">
 <small id="pitchNote"></small>
 <small>ゲーム内の視野と角度を合わせてください。背景色はプレビュー専用です。</small>
+<div class="row"><label for="quality">計算モード</label><select id="quality"><option value="">標準</option><option value="1">品質優先（数分）</option></select></div>
+<small>品質優先は配色の探索を増やします。色差が少し下がる代わりに時間がかかります。</small>
 <div class="row"><label for="bg">プレビュー背景</label><div id="bgpresets"><button type="button" data-bg="#bdd7f5" aria-pressed="true">昼</button><button type="button" data-bg="#0b1026">夜</button><input type="color" id="bg" value="#bdd7f5"></div></div>
 <h3>置く場所と見る位置</h3>
 <div class="row"><label for="version">Java版</label><select id="version"></select></div>

@@ -1,5 +1,5 @@
 // 箱での寄与が大きい上位2〜4束から、同じ画素を覆う2束を選ぶ。
-function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,budget=0,farDepth=0}={}){
+function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,budget=0,farDepth=0,quality=false}={}){
   // 箱の加重和の分母は 225×5。出力と同じ単精度にしてから線形化する。
   const linear=Float64Array.from({length:255*1125+1},(_,i)=>{
     const v=Math.fround(i/1125)/255
@@ -21,7 +21,7 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
   // 広い前景ほど組数が増える。深い低予算経路や束の多い経路も候補を絞る。
   const dense=area>P*.8,large=area>P*.4&&(budget>=150000||farDepth>300)
   const deep=large&&budget<150000
-  const passes=dense||deep?2:3
+  const passes=quality?6:dense||deep?2:3
   // 同色が多い画像ではRGB格子の色差を使い回す。遠い色でも局所近似の誤差を抑える。
   const tables=[],indexOf=new Int16Array(P).fill(-1)
   if(dense){
@@ -103,7 +103,7 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
   }
   const initial=count?sum/count:0
   // 全面に近い場合は2束、初期色差が小さければ第3束も試す。
-  const width=dense&&initial>15?2:dense||large?3:4
+  const width=quality?4:dense&&initial>15?2:dense||large?3:4
   const ids=new Int32Array(P*width).fill(-1), weights=new Uint16Array(P*width)
   for(let i=0;i<cols.length;i++){
     const a=cols[i]
@@ -182,7 +182,7 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
     return total
   }
   // 小規模で初期の平均色差が大きいときは、近似順位のずれを考慮して精査数を増やす。
-  const scores=new Float64Array(dense?2:deep?4:large?5:initial>15?8:5),last=scores.length-1
+  const scores=new Float64Array(quality?12:dense?2:deep?4:large?5:initial>15?8:5),last=scores.length-1
   const ca=new Uint8Array(scores.length),cb=ca.slice()
   function insert(score,c,d){
     let j=last
@@ -220,13 +220,14 @@ function searchPairs(cols,colors,pal,sums,goals,report,target,partner,{area=0,bu
   }
   // 1束が広い範囲を覆うと同じ組が隣接画素で繰り返し現れる。
   // 前の評価開始後にどちらの束の画素も更新されていない場合だけ省略する。
-  const evaluated=cols.length*4<area?new Map():null
+  const evaluated=!quality&&cols.length*4<area?new Map():null
   function unchanged(a,since){
     for(let j=0;j<a.length;j+=2)if(stamp[a[j]]>since)return false
     return true
   }
+  for(let round=0;round<(quality?3:1);round++)
   for(let p=0;p<P;p++){
-    if(!(p&1023))report('配色を計算中',.85+.13*p/P)
+    if(!(p&1023))report('配色を計算中',.85+.13*(round+p/P)/(quality?3:1))
     const base=p*width
     for(let v=base+1;v<base+width&&ids[v]>=0;v++)
       for(let u=dense?v-1:base;u<v;u++){
