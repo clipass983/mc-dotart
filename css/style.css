@@ -115,11 +115,6 @@ code{color:#252d28}
 
 #pitchOverlay{position:fixed;background:white;border:1px solid #bfc6c2;border-radius:3px;padding:8px;z-index:50;box-shadow:0 2px 10px rgba(0,0,0,.12)}
 
-#quality{font-size:15px;padding:9px 12px;min-width:190px;border:1px solid #bdc5c0;border-radius:3px;background:white}
-#detailSettings{border:1px solid #d4d8d6;border-radius:3px;padding:10px 12px}
-#detailSettings summary{display:flex;justify-content:space-between;align-items:center;list-style:none}
-#detailSettings summary::-webkit-details-marker{display:none}
-#detailSettings summary::after{content:'開く';font-size:12px;color:#117848;border:1px solid #117848;border-radius:3px;padding:3px 10px}
-#detailSettings[open] summary::after{content:'閉じる'}
-.detailHint{font-size:12px;color:#606962;font-weight:400;margin-left:auto;margin-right:10px}
 #candleCap:disabled{background:#eee;color:#999}
+#quality{font-size:14px;padding:6px 8px;min-width:160px;border:1px solid #bdc5c0;border-radius:3px;background:white}
+#detailSettings summary{font-size:16px;font-weight:700;border-top:2px solid #aaa;padding-top:16px;margin-top:10px}
