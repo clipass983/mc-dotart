@@ -135,7 +135,7 @@ function placement(){
   else if(standing()&&(y-3>v.top||y-3<v.bottom))error='床ブロックYは '+v.bottom+'〜'+v.top+' にしてください。';
   else if(farDepth<80)error='下限まで '+(maxDrop+eyeOffset).toFixed(2)+'。計算には80以上必要です。高さを上げるか下限を下げてください。';
   else if(minDrop>511)error='視点が高すぎます。建築上限に近づけてください。';
-  $('depthNote').textContent=error||('目線Y '+(y+eyeOffset).toFixed(2)+' ／ 下限まで '+(maxDrop+eyeOffset).toFixed(2)+' ／ 探索上限 '+farDepth);
+  $('depthNote').textContent=error||'';
   if(standing()){
     const rad=Math.PI/180,t=Math.tan(+$('fov').value*rad/2),p=+$('pitch').value*rad;
     // 床の下面と視錐台の交点。最も遠い辺で外枠の入り込みを調べる。
@@ -278,7 +278,7 @@ for(let i=0;i<17;i++){
   $('colorSettings').append(label);
 }
 const allowedColors=()=>[...document.querySelectorAll('#colorSettings input:checked')].map(b=>+b.dataset.color);
-$('candleAuto').onchange=()=>{$('candleCapRow').hidden=$('candleAuto').checked;queueConversion()};
+$('candleAuto').onchange=()=>{$('candleCap').disabled=$('candleAuto').checked;queueConversion()};
 $('candleCap').oninput=queueConversion;
 function updatePitchDiagram(){
   const pitch=+$('pitch').value,fov=+$('fov').value;
@@ -315,7 +315,11 @@ for(const id of ['pitchRange','angle']){
   $(id).addEventListener('pointercancel',()=>$('pitchOverlay').hidden=true);
   $(id).addEventListener('blur',()=>$('pitchOverlay').hidden=true);
 }
-for(const [a,b] of [['budget','amount'],['fov','angle'],['pitch','pitchRange']]){
+const budgetFromSlider=v=>Math.round(1000*Math.pow(400,v/1000)/1000)*1000;
+const sliderFromBudget=v=>Math.round(1000*Math.log(v/1000)/Math.log(400));
+$('budget').oninput=()=>{$('amount').value=sliderFromBudget(+$('budget').value||1000);queueConversion()};
+$('amount').oninput=()=>{$('budget').value=budgetFromSlider(+$('amount').value);queueConversion()};
+for(const [a,b] of [['fov','angle'],['pitch','pitchRange']]){
   $(a).oninput=()=>{$(b).value=$(a).value;queueConversion()};
   $(b).oninput=()=>{$(a).value=$(b).value;queueConversion()};
 }
