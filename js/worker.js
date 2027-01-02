@@ -25,7 +25,7 @@ onmessage=e=>{
     }
     // 浅い場合は10万以上で近距離を補う段階走査を使う
     const threshold=e.data.farDepth<=300?100000:150000;
-    importScripts(e.data.budget<threshold?'optimizer-low.js':'optimizer.js');
+    importScripts(!e.data.calcMode&&e.data.budget<threshold?'optimizer-low.js':'optimizer.js');
     const allowed=e.data.colorsAllowed;
     const model=allowed&&allowed.length<17
       ?{...candle,palette:allowed.map(i=>candle.palette[i])}:candle;
