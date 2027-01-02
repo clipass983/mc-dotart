@@ -346,7 +346,7 @@ function syncBudgetAuto(){
   $('budget').disabled=auto;$('amount').disabled=auto;
   if(auto){let p=((+$('pitch').value%360)+360)%360;
     const eff=p<=90?p:p<=180?180-p:p<=270?p-180:360-p;
-    const mult=Math.max(1,Math.min(4,(Math.sin(85*Math.PI/180)/Math.sin(Math.max(30,eff)*Math.PI/180))**2*(Math.tan(+$('fov').value*Math.PI/360)/Math.tan(22*Math.PI/180))**2));
+    const mult=Math.max(1,Math.min(4,(Math.sin(85*Math.PI/180)/Math.sin(Math.max(10,eff)*Math.PI/180))**2*(Math.tan(+$('fov').value*Math.PI/360)/Math.tan(22*Math.PI/180))**2));
     $('budget').value=Math.round(200000*mult);}
 }
 $('budgetAuto').onchange=()=>{if(!$('budgetAuto').checked&&+$('budget').value>400000)$('budget').value=200000;syncBudgetAuto();queueConversion()};

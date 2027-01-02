@@ -7,7 +7,7 @@ onmessage=e=>{
     if(pitch>90&&pitch<=180){mode='mirrorX';eff=180-pitch}
     else if(pitch>180&&pitch<=270){mode='rot180';eff=pitch-180}
     else if(pitch>270){mode='flipY';eff=360-pitch}
-    if(eff<30)eff=30;
+    if(eff<10)eff=10;
     if(eff>90)eff=90;
     if(mode!=='none'){
       const src=e.data.pixels,out=new Uint8ClampedArray(src.length);

@@ -1,7 +1,7 @@
 const P=65536;
 function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1,quality=false,candleCap=0,calcMode=''},model){
   pixels=colorTargets(pixels,sample);
-  if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
+  if(!Number.isFinite(pitch)||pitch<10||pitch>90)throw RangeError('pitch: 10–90');
   const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
   // 浅い配置では最後に光軸距離30まで使う。10万帯は主走査も手前に寄せる。
   const shallow=farDepth<=300;
