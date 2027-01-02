@@ -27,6 +27,49 @@ For .schem and .litematic, the origin is the block at center X, eye Y and center
 
 Both formats require browser support for `CompressionStream`. Choose ZIP if compression is unavailable or the bounding box exceeds 32 million cells including air.
 
+## Settings
+
+- With the placement limit set to auto, shallower angles and wider fields of view raise the limit (up to 4x). Uncheck auto to use the entered value as-is.
+- Shallower angles need more placements for the same coverage. Around 85 degrees looks best.
+
+## Calculation modes
+
+| Mode | Use | Guide (85 degrees, limit 200,000) |
+| --- | --- | --- |
+| Standard | Everyday use | About 27 s, 99.95% coverage |
+| Speed | Quick trials | About 16 s, 98.30% coverage |
+| Placement efficiency | Fewer placements | About 25 s, coverage slightly above standard |
+| Quality first | Final builds | Minutes, up to 10x the limit, color difference ΔE00 3.49 |
+
+## Colors
+
+Candles come in 17 colors. Neighboring bundles mix to make in-between colors. Coloring assumes side faces render at 0.9x and 0.8x brightness.
+
+![17 candle colors](assets/palette.png)
+
+The range of colors mixing can reach. Horizontal is hue, vertical is lightness; light grey areas cannot be made. Bright vivid colors and bright blue-green are missing.
+
+![Reachable colors](assets/gamut.png)
+
+## Performance
+
+Sample image, 44 degree field of view, auto placement limit. Coverage is the share of the foreground covered by candles.
+
+| Angle | Coverage | Placements |
+| --- | --- | --- |
+| 30° | 98.91% | 724k |
+| 45° | 99.32% | 311k |
+| 60° | 99.58% | 233k |
+| 75° | 99.97% | 211k |
+| 85° | 99.95% | 198k |
+
+## Limits
+
+- At a 110 degree field of view, coverage drops to about 93%.
+- Photos with foreground across the whole frame lower coverage and slow calculation.
+- Colors are limited to mixes of the 17 candle colors. Bright vivid colors cannot be reproduced.
+- Many placements make building and rendering heavy. Quality-first load in game is unverified.
+
 ## Supported releases and limits
 
 - Select a Java Edition release from 1.17 through 1.21.3 (default 1.21.1). The standard Overworld is assumed.
