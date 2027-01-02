@@ -7,7 +7,7 @@ header .wrap,h2,.row,#drop,button,.coords,.switch,#bundle{display:flex;align-ite
 header .wrap{height:76px;gap:13px}
 h1{font:700 26px var(--mono);letter-spacing:-1px}
 header span{margin-left:auto;font:13px var(--mono);color:#49504d}
-main.wrap{display:grid;grid-template-columns:34% 1fr;gap:24px;margin-top:30px}
+main.wrap{display:grid;grid-template-columns:34% 1fr;grid-template-rows:auto auto;align-items:start;gap:24px;margin-top:30px}
 form,section{border:1px solid #bfc6c2;border-radius:3px;min-width:0;display:flex;flex-direction:column}
 h2{margin:0;min-height:58px;flex-wrap:wrap;padding:0 21px;border-bottom:1px solid var(--line);font-size:16px;gap:14px}
 .fields{padding:22px;display:flex;flex-direction:column;justify-content:space-between;gap:17px;flex:1}
@@ -123,3 +123,4 @@ code{color:#252d28}
 #detailBody .swatch{display:inline-block;width:12px;height:12px;border:1px solid #bbb;margin-right:6px;vertical-align:-1px}
 #bgRow{justify-content:flex-start;gap:12px;padding:10px 16px 0}
 #detailStats{padding:0 16px 12px}
+form,section{grid-row:1}footer{grid-row:2}
