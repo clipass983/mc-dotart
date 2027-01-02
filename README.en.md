@@ -25,21 +25,23 @@ A browser tool that turns an image into a Minecraft Java Edition data pack (ZIP)
 
 For .schem and .litematic, the origin is the block at center X, eye Y and center Z in flight, or three blocks above the center floor block in glass floor mode. Absolute coordinates are not included. Import into an empty world and verify the origin and height before placement.
 
-Both formats require browser support for `CompressionStream`. Choose ZIP if compression is unavailable or the bounding box exceeds 32 million cells including air.
+These two formats are saved compressed. Old browsers may not be able to create them. In that case, and when the placement area is too large, choose ZIP.
 
 ## Settings
 
-- With the placement limit set to auto, shallower angles and wider fields of view raise the limit (up to 4x). Uncheck auto to use the entered value as-is.
-- Shallower angles need more placements for the same coverage. Around 85 degrees looks best.
+- With the placement limit set to auto, smaller viewing angles (more level views) and wider fields of view raise the limit (up to 4x). Uncheck auto to use the entered value as-is.
+- Smaller angles need more placements for the same coverage. Around 85 degrees looks best. Match the field of view and angle to how you will look at it in game; a mismatch breaks the picture.
 
 ## Calculation modes
 
-| Mode | Use | Guide (85 degrees, limit 200,000) |
-| --- | --- | --- |
-| Standard | Everyday use | About 27 s, 99.95% coverage |
-| Speed | Quick trials | About 16 s, 98.30% coverage |
-| Placement efficiency | Fewer placements | About 25 s, coverage slightly above standard |
-| Quality first | Final builds | Minutes, up to 10x the limit, color difference ΔE00 3.49 |
+Measured at 85 degrees, placement limit 200,000, sample image. Times vary a lot with computer performance.
+
+| Mode | Use | Coverage | Placements | Time guide |
+| --- | --- | --- | --- | --- |
+| Standard | Everyday use | 99.95% | 198k | Baseline |
+| Speed | Quick trials | 98.30% | 189k | About 60% of standard |
+| Placement efficiency | Fewer placements | 99.94% | 200k | About 1.3x standard |
+| Quality first | Final builds | 99.94% | 1.79M | Minutes |
 
 ## Colors
 
@@ -53,7 +55,7 @@ The range of colors mixing can reach. Horizontal is hue, vertical is lightness; 
 
 ## Performance
 
-Sample image, 44 degree field of view, auto placement limit. Coverage is the share of the foreground covered by candles.
+Sample image, 44 degree field of view, auto placement limit. Coverage is the share of the foreground covered by candles. Numbers vary by image.
 
 | Angle | Coverage | Placements |
 | --- | --- | --- |
@@ -68,7 +70,8 @@ Sample image, 44 degree field of view, auto placement limit. Coverage is the sha
 - At a 110 degree field of view, coverage drops to about 93%.
 - Photos with foreground across the whole frame lower coverage and slow calculation.
 - Colors are limited to mixes of the 17 candle colors. Bright vivid colors cannot be reproduced.
-- Many placements make building and rendering heavy. Quality-first load in game is unverified.
+- Many placements make building and rendering heavy.
+- Unverified: quality-first load in game, upward and backward viewing, loading in each mod.
 
 ## Supported releases and limits
 
