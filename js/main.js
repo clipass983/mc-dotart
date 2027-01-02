@@ -241,7 +241,7 @@ function convert(){
   if(!$('budgetAuto').checked&&!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
   if(!$('fov').validity.valid)return fail('縦画角（視野）は30〜110°の整数で入力してください。');
   if(!$('pitch').validity.valid)return fail('見下ろし角度は0〜360°の整数で入力してください。');
-  const budget=$('budgetAuto').checked?200000:+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value,colorsAllowed=allowedColors();
+  const budget=$('budgetAuto').checked?200000:+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=$('quality').value==='1',calcMode=$('quality').value==='1'?'':$('quality').value,colorsAllowed=allowedColors();
   if(!colorsAllowed.length)return fail('使う色を1つ以上選んでください。');
   const {farDepth,eyeOffset,maxDrop,minDrop,error}=placement();
   if(error)return fail('高さを確認');
@@ -275,7 +275,7 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('変換が中断されました。配置上限や深さを小さくして再試行してください。')};
-      worker.postMessage({autoBudget:$('budgetAuto').checked,budget:quality?Math.min(budget*10,4000000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,colorsAllowed,candleCap:$('candleAuto').checked?0:+$('candleCap').value,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({autoBudget:$('budgetAuto').checked,budget:quality?Math.min(budget*10,4000000):budget,fov,pitch,quality,calcMode,farDepth,eyeOffset,minDrop,maxDrop,sample,colorsAllowed,candleCap:$('candleAuto').checked?0:+$('candleCap').value,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }

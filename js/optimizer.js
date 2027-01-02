@@ -1,5 +1,5 @@
 const P=65536;
-function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1,quality=false,candleCap=0},model){
+function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eyeOffset=0,maxDrop=farDepth<400?farDepth:511,minDrop=1,quality=false,candleCap=0,calcMode=''},model){
   pixels=colorTargets(pixels,sample);
   if(!Number.isFinite(pitch)||pitch<30||pitch>90)throw RangeError('pitch: 30–90');
   const sin=Math.sin(pitch*Math.PI/180), cos=Math.cos(pitch*Math.PI/180);
@@ -97,12 +97,13 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // 終盤は孤立した1標本を拾う前に、複数の穴をまとめて埋める。
   // 品質優先は奥から置き、新しく覆う標本がある束だけ残す。
   // 浅い角度では奥から置くと手前に届く前に予算を使い切るため、標準の走査を使う。
-  const phases=quality&&!shallow&&pitch>=70?[[far,near,1]]:
+  const phases=calcMode==='speed'?[[near,145,38],[near,far,3],[near,far,1]]:
+    quality&&!shallow&&pitch>=70?[[far,near,1]]:
     [[near,90,130],[near,115,75],[near,145,38],[near,170,16],
     [Math.max(closest,Math.ceil(near*.96)),frontEnd,24,true],
     [near,210,5],[near,far,3],[near,far,2],[near,far,1],[closest,frontEnd,1,true]];
   for(const [phase,[first,limitD,threshold,unlock]] of phases.entries()){
-    for(let depth=first;(first<=limitD?depth<=limitD:depth>=limitD) && points.length<budget*1.6;depth+=first<=limitD?1:-1){
+    for(let depth=first;(first<=limitD?depth<=limitD:depth>=limitD) && points.length<budget*(calcMode==='speed'?1.15:calcMode==='efficiency'?2.5:1.6);depth+=first<=limitD?1:-1){
       if((depth-first)%32===0){
 
         report('配置を計算中',.4*(phase+(depth-first)/(limitD-first+1))/phases.length);
@@ -116,7 +117,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
         // 水平成分だけは端まで0.1875。深度のずれによる拡大分を加える。
         const rx=1+sub*focal*(.1875+.43*(128/focal+1/D))/(D-.43);
         const limit=Math.ceil(D*128/focal+1);
-        for(let x=-limit;x<=limit && points.length<budget*1.6;x++){
+        for(let x=-limit;x<=limit && points.length<budget*(calcMode==='speed'?1.15:calcMode==='efficiency'?2.5:1.6);x++){
           if(empty(n/2-scale*x,cy,rx,radius))continue;
           const code=(d<<20)+((z+512)<<10)+x+512;
           if(used.has(code))continue;
@@ -230,12 +231,12 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   }
   // 入れ替え: 単独で覆う標本が少ない束を外し、穴埋めで置き直す。
   let removed=0;
-  if(pitch>=80)for(const i of order){
-    if(removed>=budget*0.05)break;
-    if(sizes[i]&&removeIfAllowed(i,2))removed++;
+  if(calcMode!=='speed'&&(pitch>=80||(calcMode==='efficiency'&&pitch>=55)))for(const i of order){
+    if(removed>=budget*(calcMode==='efficiency'?0.1:0.05))break;
+    if(sizes[i]&&removeIfAllowed(i,calcMode==='efficiency'?5:2))removed++;
   }
   // 穴埋め: 間引き後に残った空きだけを狙って全候補を再訪する。
-  if(pitch<80||removed){
+  if(calcMode!=='speed'&&(pitch<80||removed)){
     for(let p=0;p<P;p++)for(let y=0;y<sub;y++){
       const base=((p>>8)*sub+y)*n+(p&255)*sub;
       for(let j=base;j<base+sub;j++)grid[j]=fg[p]&&!counts[j]?1:0;
@@ -256,7 +257,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
           const code=(d<<20)+((z+512)<<10)+x+512;
           if(used.has(code))continue;
           lines??=prepare(d,z);
-          let best=1,choice=0;
+          let best=calcMode==='efficiency'?0:1,choice=0;
           for(let count=4;count>=1;count--){
             const a=lines[count];
             let gain=0;

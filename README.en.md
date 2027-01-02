@@ -11,7 +11,7 @@ A browser tool that turns an image into a Minecraft Java Edition data pack (ZIP)
 ## How to use
 
 1. Open the demo and choose an image, or drop one onto the thumbnail. The built-in sample works as is.
-2. Set the candle placement budget (1,000–400,000, default 200,000), vertical field of view (30–110°, default 44°) and pitch (0–360°, default 85°). Match the field of view and pitch to your in-game settings. Calculation modes are standard and quality-first (takes minutes); the detail settings let you cap the total candle count and choose which colors to use.
+2. Set the candle placement budget (1,000–400,000, default 200,000), vertical field of view (30–110°, default 44°) and pitch (0–360°, default 85°). Match the field of view and pitch to your in-game settings. Calculation modes are standard, speed, placement efficiency and quality-first (takes minutes); the detail settings let you cap the total candle count and choose which colors to use.
 3. Select the Java Edition release, placement (center X and Z, eye Y, lower placement limit) and output format, then download. **Use an empty world. Existing blocks at the placement site are overwritten.**
 4. For a data pack, place the downloaded file in the world's `datapacks/` directory, enable commands and run `/reload`. In creative flight, use the displayed `/tp` command, load the build area using the suggested render distance, then run `/function dotart:build` and stay there until the completion message. Each part places up to 4,096 candle blocks.
 
