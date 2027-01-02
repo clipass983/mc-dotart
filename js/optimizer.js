@@ -228,8 +228,14 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
       if(sizes[i]===old)update(lines[old],x,1);
     }
   }
+  // 入れ替え: 単独で覆う標本が少ない束を外し、穴埋めで置き直す。
+  let removed=0;
+  if(pitch>=80)for(const i of order){
+    if(removed>=budget*0.05)break;
+    if(sizes[i]&&removeIfAllowed(i,2))removed++;
+  }
   // 穴埋め: 間引き後に残った空きだけを狙って全候補を再訪する。
-  if(pitch<80){
+  if(pitch<80||removed){
     for(let p=0;p<P;p++)for(let y=0;y<sub;y++){
       const base=((p>>8)*sub+y)*n+(p&255)*sub;
       for(let j=base;j<base+sub;j++)grid[j]=fg[p]&&!counts[j]?1:0;
@@ -245,7 +251,7 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
         const radius=1+sub*focal*(.43+.43*(128/focal+1/D))/(D-.43);
         const rx=1+sub*focal*(.1875+.43*(128/focal+1/D))/(D-.43);
         const limit=Math.ceil(D*128/focal+1);
-        for(let x=-limit;x<=limit;x++){
+        for(let x=-limit;x<=limit&&active<budget;x++){
           if(empty(n/2-scale*x,cy,rx,radius))continue;
           const code=(d<<20)+((z+512)<<10)+x+512;
           if(used.has(code))continue;
