@@ -124,5 +124,5 @@ code{color:#252d28}
 #bgRow{justify-content:flex-start;gap:12px;padding:10px 16px 0}
 #detailStats{padding:0 16px 12px}
 form,section{grid-row:1}footer{grid-row:2}
-#previewWrap{grid-row:1;min-width:0}
+#previewWrap{grid-row:1;min-width:0;align-self:stretch}
 @media(max-width:760px){#previewWrap{order:-1}}
