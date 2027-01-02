@@ -37,7 +37,7 @@
 </div>
 <small>ゲーム内の視野と角度を合わせてください。背景色はプレビュー専用です。</small>
 <div class="row"><label for="quality">計算モード</label><select id="quality"><option value="">標準</option><option value="1">品質優先（数分）</option></select></div>
-<small>品質優先は奥から置き、新しく覆う部分がある束だけ残します。配置数は上限の最大10倍まで増え、時間もかかります。配置上限が自動のときは、角度が浅いほど上限が増えます。チェックを外すと入力値がそのまま上限になります。</small>
+<small>品質優先は奥から置き、新しく覆う部分がある束だけ残します。配置数は上限の最大10倍まで増え、時間もかかります。配置上限が自動のときは、角度が浅いほど、画角が広いほど上限が増えます（最大4倍）。チェックを外すと入力値がそのまま上限になります。</small>
 <details id="detailSettings"><summary>詳細設定</summary>
 <div class="row"><span>ろうそく数</span><label><input type="checkbox" id="candleAuto" checked> 自動</label></div>
 <div class="row" id="candleCapRow"><label for="candleCap">上限</label><input id="candleCap" type="number" disabled min="1000" value="400000"></div>

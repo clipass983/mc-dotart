@@ -20,7 +20,7 @@ onmessage=e=>{
     e.data.pitch=eff;
     // 浅い角度は同じ被覆に配置が多く要るため、標準モードだけ上限を増やす。
     if(!e.data.quality&&e.data.autoBudget){
-      const mult=Math.max(1,Math.min(4,(Math.sin(85*Math.PI/180)/Math.sin(eff*Math.PI/180))**2));
+      const mult=Math.max(1,Math.min(4,(Math.sin(85*Math.PI/180)/Math.sin(eff*Math.PI/180))**2*(Math.tan(e.data.fov*Math.PI/360)/Math.tan(22*Math.PI/180))**2));
       e.data.budget=Math.round(e.data.budget*mult);
     }
     // 浅い場合は10万以上で近距離を補う段階走査を使う
