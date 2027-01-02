@@ -114,3 +114,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
 At the default settings the sample uses a cache if available and is computed locally otherwise. If the sample image is missing, choose your own image.
+
+## License
+
+MIT License ([LICENSE](LICENSE))
