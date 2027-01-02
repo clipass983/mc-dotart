@@ -15,6 +15,23 @@ function stats(values=[]){
     cell.append(name,value);return cell;
   }));
 }
+function detailStats(){
+  const body=$('detailBody');
+  if(!result){body.replaceChildren();return}
+  const bySize=[0,0,0,0,0],byColor=new Array(17).fill(0);
+  for(let i=0;i<result.points.length;i++){bySize[result.sizes[i]]++;byColor[result.colors[i]]++}
+  const total=result.sizes.reduce((a,n)=>a+n,0);
+  const lines=[1,2,3,4].map(k=>k+'本束 '+bySize[k].toLocaleString('ja-JP')+' 配置');
+  lines.push('ろうそく計 '+total.toLocaleString('ja-JP')+' 本');
+  const rows=lines.map(text=>{const d=document.createElement('div');d.textContent=text;return d});
+  byColor.map((n,i)=>[n,i]).filter(([n])=>n).sort((a,b)=>b[0]-a[0]).forEach(([n,i])=>{
+    const d=document.createElement('div'),sw=document.createElement('span');
+    sw.className='swatch';sw.style.background='rgb('+candle.palette[i].join(',')+')';
+    d.append(sw,colorNames[i]+' '+n.toLocaleString('ja-JP')+' 配置');
+    rows.push(d);
+  });
+  body.replaceChildren(...rows);
+}
 function view(original){
   showSource=original;
   $('original').setAttribute('aria-pressed',original&&!solid);
@@ -166,6 +183,7 @@ function update(){
       stats();
     }else{
       const g=geometry(result.points,x,y,z);
+      detailStats();
       $('materials').textContent='ろうそく計 '+result.sizes.reduce((total,n)=>total+n,0).toLocaleString('ja-JP')+' 本 ／ 配置Y '+g.min+'〜'+g.max+(standing()?' ／ ガラス '+($('width').value**2)+' 枚':'');
       if(standing())$('depthNote').textContent+='。中央 X '+(x+.5)+' / Z '+(z+.5)+'、足元Y '+(y-2)+'。南向き、ピッチ '+angle+'°。';
       stats([result.points.length.toLocaleString('en-US'),g.chunks+' ch',g.radius,g.height,(100*result.coverage).toFixed(2)+'%']);
@@ -204,7 +222,7 @@ function update(){
 }
 function fail(message){
   spinner.hidden=true;
-  result=null;drag=null;stats();statusText.textContent=message;update();
+  result=null;drag=null;stats();detailStats();statusText.textContent=message;update();
 }
 function convert(){
   clearTimeout(inputTimer);
@@ -213,10 +231,10 @@ function convert(){
   worker?.terminate();clearTimeout(timer);
   saveError='';
   fail('計算中');spinner.hidden=false;view(false);
-  if(!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
+  if(!$('budgetAuto').checked&&!$('budget').validity.valid)return fail('配置上限は1,000〜400,000の整数で入力してください。');
   if(!$('fov').validity.valid)return fail('縦画角（視野）は30〜110°の整数で入力してください。');
   if(!$('pitch').validity.valid)return fail('見下ろし角度は0〜360°の整数で入力してください。');
-  const budget=+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value,colorsAllowed=allowedColors();
+  const budget=$('budgetAuto').checked?200000:+$('budget').value,fov=+$('fov').value,pitch=+$('pitch').value,quality=!!$('quality').value,colorsAllowed=allowedColors();
   if(!colorsAllowed.length)return fail('使う色を1つ以上選んでください。');
   const {farDepth,eyeOffset,maxDrop,minDrop,error}=placement();
   if(error)return fail('高さを確認');
@@ -250,7 +268,7 @@ function convert(){
       worker=new Worker('js/worker.js');
       worker.onmessage=e=>finish(e.data);
       worker.onerror=()=>{if(id===revision)fail('変換が中断されました。配置上限や深さを小さくして再試行してください。')};
-      worker.postMessage({budget:quality?Math.min(budget*10,4000000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,colorsAllowed,candleCap:$('candleAuto').checked?0:+$('candleCap').value,pixels:input.getImageData(0,0,256,256).data});
+      worker.postMessage({autoBudget:$('budgetAuto').checked,budget:quality?Math.min(budget*10,4000000):budget,fov,pitch,quality,farDepth,eyeOffset,minDrop,maxDrop,sample,colorsAllowed,candleCap:$('candleAuto').checked?0:+$('candleCap').value,pixels:input.getImageData(0,0,256,256).data});
     }catch{fail('HTTPで開いてください')}
   },200);
 }
@@ -315,14 +333,25 @@ for(const id of ['pitchRange','angle']){
   $(id).addEventListener('pointercancel',()=>$('pitchOverlay').hidden=true);
   $(id).addEventListener('blur',()=>$('pitchOverlay').hidden=true);
 }
+// 自動のときは角度に応じた上限を表示し、入力を止める。
+function syncBudgetAuto(){
+  const auto=$('budgetAuto').checked;
+  $('budget').disabled=auto;$('amount').disabled=auto;
+  if(auto){let p=((+$('pitch').value%360)+360)%360;
+    const eff=p<=90?p:p<=180?180-p:p<=270?p-180:360-p;
+    const mult=Math.max(1,Math.min(4,(Math.sin(85*Math.PI/180)/Math.sin(Math.max(30,eff)*Math.PI/180))**2));
+    $('budget').value=Math.round(200000*mult);}
+}
+$('budgetAuto').onchange=()=>{if(!$('budgetAuto').checked&&+$('budget').value>400000)$('budget').value=200000;syncBudgetAuto();queueConversion()};
 const budgetFromSlider=v=>Math.round(1000*Math.pow(400,v/1000)/1000)*1000;
 const sliderFromBudget=v=>Math.round(1000*Math.log(v/1000)/Math.log(400));
 $('budget').oninput=()=>{$('amount').value=sliderFromBudget(+$('budget').value||1000);queueConversion()};
 $('amount').oninput=()=>{$('budget').value=budgetFromSlider(+$('amount').value);queueConversion()};
 for(const [a,b] of [['fov','angle'],['pitch','pitchRange']]){
-  $(a).oninput=()=>{$(b).value=$(a).value;queueConversion()};
-  $(b).oninput=()=>{$(a).value=$(b).value;queueConversion()};
+  $(a).oninput=()=>{$(b).value=$(a).value;syncBudgetAuto();queueConversion()};
+  $(b).oninput=()=>{$(a).value=$(b).value;syncBudgetAuto();queueConversion()};
 }
+syncBudgetAuto();
 for(const id of ['x','z'])$(id).oninput=settingsChanged;
 for(const id of ['y','bottom'])$(id).oninput=()=>{queueConversion()};
 $('settings').onsubmit=e=>e.preventDefault();

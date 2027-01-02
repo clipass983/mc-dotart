@@ -1,10 +1,6 @@
 importScripts('model.js','pairs.js','materials/candle.js');
 onmessage=e=>{
   try{
-    // 浅い場合は10万以上で近距離を補う段階走査を使う
-    const threshold=e.data.farDepth<=300?100000:150000;
-    importScripts(e.data.budget<threshold?'optimizer-low.js':'optimizer.js');
-    // 診断用の配列はワーカー内に残し、表示と保存に必要な配列だけ所有権を渡す。
     // 全角度は対称変換で下向き計算に落とす。
     const pitch=((e.data.pitch%360)+360)%360;
     let mode='none',eff=pitch;
@@ -22,6 +18,14 @@ onmessage=e=>{
       e.data.pixels=out;
     }
     e.data.pitch=eff;
+    // 浅い角度は同じ被覆に配置が多く要るため、標準モードだけ上限を増やす。
+    if(!e.data.quality&&e.data.autoBudget){
+      const mult=Math.max(1,Math.min(4,(Math.sin(85*Math.PI/180)/Math.sin(eff*Math.PI/180))**2));
+      e.data.budget=Math.round(e.data.budget*mult);
+    }
+    // 浅い場合は10万以上で近距離を補う段階走査を使う
+    const threshold=e.data.farDepth<=300?100000:150000;
+    importScripts(e.data.budget<threshold?'optimizer-low.js':'optimizer.js');
     const allowed=e.data.colorsAllowed;
     const model=allowed&&allowed.length<17
       ?{...candle,palette:allowed.map(i=>candle.palette[i])}:candle;

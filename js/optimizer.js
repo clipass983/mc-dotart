@@ -6,9 +6,11 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // 浅い配置では最後に光軸距離30まで使う。10万帯は主走査も手前に寄せる。
   const shallow=farDepth<=300;
   // 品質優先では手前の大きい束を置かず、奥の細かい束で色を混ぜる。
-  const baseNear=quality&&!shallow?100:
-    shallow&&budget>=100000&&budget<150000?48:
-    budget<=50000?40:budget<=100000?60:64;
+  // 角度が浅いほど手前から置く。70度以上は今まで通り。
+  const angleT=Math.max(0,Math.min(1,(70-pitch)/40));
+  const baseNear=quality&&!shallow?Math.round(100-60*angleT):
+    Math.min(shallow&&budget>=100000&&budget<150000?48:
+      budget<=50000?40:budget<=100000?60:64,Math.round(64-24*angleT));
   const far=Math.min(400,Math.max(80,farDepth||400));
   const res=15;
   const start=performance.now(), {shape}=model.projection(mixed?4:k);
@@ -94,7 +96,8 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
   // 大面積を埋める段階は奥の小さい投影を優先し、同点なら少ない本数を選ぶ。
   // 終盤は孤立した1標本を拾う前に、複数の穴をまとめて埋める。
   // 品質優先は奥から置き、新しく覆う標本がある束だけ残す。
-  const phases=quality&&!shallow?[[far,near,1]]:
+  // 浅い角度では奥から置くと手前に届く前に予算を使い切るため、標準の走査を使う。
+  const phases=quality&&!shallow&&pitch>=70?[[far,near,1]]:
     [[near,90,130],[near,115,75],[near,145,38],[near,170,16],
     [Math.max(closest,Math.ceil(near*.96)),frontEnd,24,true],
     [near,210,5],[near,far,3],[near,far,2],[near,far,1],[closest,frontEnd,1,true]];
@@ -223,6 +226,54 @@ function optimize({pixels,budget,k=4,fov,sample,pitch=85,mixed=true,farDepth,eye
         update(lines[count],x,-1);
       }
       if(sizes[i]===old)update(lines[old],x,1);
+    }
+  }
+  // 穴埋め: 間引き後に残った空きだけを狙って全候補を再訪する。
+  if(pitch<80){
+    for(let p=0;p<P;p++)for(let y=0;y<sub;y++){
+      const base=((p>>8)*sub+y)*n+(p&255)*sub;
+      for(let j=base;j<base+sub;j++)grid[j]=fg[p]&&!counts[j]?1:0;
+    }
+    tiles.fill(0);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++)tiles[(y>>3)*480+(x>>3)]+=grid[y*n+x];
+    const words2=new DataView(grid.buffer);
+    let active=sizes.reduce((a,b)=>a+Number(b>0),0);
+    for(let depth=closest;depth<far&&active<budget;depth++){
+      for(const [d,z,D] of layers[depth]||[]){
+        let lines;
+        const scale=sub*focal/D,cy=n/2+scale*((d+eyeOffset)*cos-z*sin);
+        const radius=1+sub*focal*(.43+.43*(128/focal+1/D))/(D-.43);
+        const rx=1+sub*focal*(.1875+.43*(128/focal+1/D))/(D-.43);
+        const limit=Math.ceil(D*128/focal+1);
+        for(let x=-limit;x<=limit;x++){
+          if(empty(n/2-scale*x,cy,rx,radius))continue;
+          const code=(d<<20)+((z+512)<<10)+x+512;
+          if(used.has(code))continue;
+          lines??=prepare(d,z);
+          let best=1,choice=0;
+          for(let count=4;count>=1;count--){
+            const a=lines[count];
+            let gain=0;
+            for(let q=0;q<a.length;q+=4){
+              const base=a[q],u=x*a[q+3],end=base+Math.min(n,Math.ceil(a[q+2]-u));
+              let j=base+Math.max(0,Math.ceil(a[q+1]-u));
+              for(;j+3<end;j+=4)gain+=Math.imul(words2.getUint32(j),0x01010101)>>>24;
+              for(;j<end;j++)gain+=grid[j];
+            }
+            if(gain>best){best=gain;choice=count}
+          }
+          if(!choice)continue;
+          points.push(code);used.add(code);sizes.push(choice);active++;
+          const a=lines[choice];
+          for(let q=0;q<a.length;q+=4){
+            const base=a[q],u=x*a[q+3],end=base+Math.min(n,Math.ceil(a[q+2]-u));
+            for(let j=base+Math.max(0,Math.ceil(a[q+1]-u));j<end;j++){
+              if(counts[j]<65535)counts[j]++;
+              if(grid[j]){tiles[((base/n)>>3)*480+((j-base)>>3)]--;grid[j]=0}
+            }
+          }
+        }
+      }
     }
   }
   let kept=0;

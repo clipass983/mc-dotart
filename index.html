@@ -18,7 +18,7 @@
 <div id="imageError" role="alert"></div>
 <small>選択した画像は拡大・縮小後のαが128未満なら背景、128〜254なら空色と合成して配置します。配置上限・画角・角度・高さを変えると自動で再計算します。</small>
 <h3>絵の作り方</h3>
-<div class="row"><label for="budget">ろうそくの配置上限</label><input id="budget" type="number" min="1000" max="400000" value="200000" required></div>
+<div class="row"><label for="budget">ろうそくの配置上限</label><label><input type="checkbox" id="budgetAuto" checked> 自動</label><input id="budget" type="number" min="1000" max="400000" value="200000" required></div>
 <input aria-label="ろうそくの配置上限の調整" type="range" id="amount" min="0" max="1000" step="1" value="884">
 <div class="row"><label for="fov">縦画角（視野）</label><div><input type="number" id="fov" value="44" min="30" max="110" required> °</div></div>
 <input aria-label="縦画角（視野）の調整" type="range" id="angle" min="30" max="110" value="44">
@@ -37,7 +37,7 @@
 </div>
 <small>ゲーム内の視野と角度を合わせてください。背景色はプレビュー専用です。</small>
 <div class="row"><label for="quality">計算モード</label><select id="quality"><option value="">標準</option><option value="1">品質優先（数分）</option></select></div>
-<small>品質優先は奥から置き、新しく覆う部分がある束だけ残します。配置数は上限の最大10倍まで増え、時間もかかります。</small>
+<small>品質優先は奥から置き、新しく覆う部分がある束だけ残します。配置数は上限の最大10倍まで増え、時間もかかります。配置上限が自動のときは、角度が浅いほど上限が増えます。チェックを外すと入力値がそのまま上限になります。</small>
 <details id="detailSettings"><summary>詳細設定</summary>
 <div class="row"><span>ろうそく数</span><label><input type="checkbox" id="candleAuto" checked> 自動</label></div>
 <div class="row" id="candleCapRow"><label for="candleCap">上限</label><input id="candleCap" type="number" disabled min="1000" value="400000"></div>
@@ -75,9 +75,9 @@
 <div id="solidTools" hidden><button type="button" id="zoomOut" aria-label="縮小">−</button><button type="button" id="zoomReset">リセット</button><button type="button" id="zoomIn" aria-label="拡大">＋</button></div>
 </div><small id="solidHelp" hidden>ドラッグで回転、ホイール／ピンチで拡大縮小、Shift＋ドラッグで移動</small></div>
 <div class="row"><label for="bg">背景</label><div id="bgpresets"><button type="button" data-bg="#bdd7f5" aria-pressed="true">昼</button><button type="button" data-bg="#0b1026">夜</button><input type="color" id="bg" value="#bdd7f5"></div></div>
-<div id="stats"></div><small id="materials"></small></section>
+<div id="stats"></div><small id="materials"></small><details id="detailStats"><summary>詳細</summary><div id="detailBody"></div></details></section>
 <footer>画像はブラウザ内で処理します。消灯したろうそくを指定角度で見下ろす配置に変換し、側面の暗さも含めて配色します。
-<br><span id="guide"></span>　<a href="README.md">使い方・計算方法</a></footer>
+<br><span id="guide"></span>　<a href="https://github.com/clipass983/mc-dotart">使い方・計算方法</a></footer>
 </main>
 <script src="js/model.js"></script><script src="js/materials/candle.js"></script><script src="js/datapack.js"></script><script src="js/export.js"></script><script src="js/main.js"></script>
 </html>
