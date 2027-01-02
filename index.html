@@ -70,12 +70,12 @@
 <div class="codeRow"><code id="buildCmd">/function dotart:build</code><button type="button" class="copyBtn" data-copy="buildCmd" aria-label="buildコマンドをコピー">コピー</button></div></div>
 </div>
 </form>
-<section><h2>プレビュー<span id="status" role="status">読込中</span><span class="switch"><button id="original">元画像</button><button id="output" aria-pressed="true">変換後</button><button id="solid">立体</button></span></h2>
+<div id="previewWrap"><section><h2>プレビュー<span id="status" role="status">読込中</span><span class="switch"><button id="original">元画像</button><button id="output" aria-pressed="true">変換後</button><button id="solid">立体</button></span></h2>
 <div class="stage"><div class="frame"><canvas width="256" height="256"></canvas><div id="spinner" hidden><i></i>計算中</div>
 <div id="solidTools" hidden><button type="button" id="zoomOut" aria-label="縮小">−</button><button type="button" id="zoomReset">リセット</button><button type="button" id="zoomIn" aria-label="拡大">＋</button></div>
 </div><small id="solidHelp" hidden>ドラッグで回転、ホイール／ピンチで拡大縮小、Shift＋ドラッグで移動</small></div>
 <div class="row" id="bgRow"><label for="bg">背景</label><div id="bgpresets"><button type="button" data-bg="#bdd7f5" aria-pressed="true">昼</button><button type="button" data-bg="#0b1026">夜</button><input type="color" id="bg" value="#bdd7f5"></div></div>
-<div id="stats"></div><small id="materials"></small><details id="detailStats"><summary>詳細</summary><div id="detailBody"></div></details></section>
+<div id="stats"></div><small id="materials"></small><details id="detailStats"><summary>詳細</summary><div id="detailBody"></div></details></section></div>
 <footer>画像はブラウザ内で処理します。消灯したろうそくを指定角度で見下ろす配置に変換し、側面の暗さも含めて配色します。
 <br><span id="guide"></span>　<a href="https://github.com/clipass983/mc-dotart">使い方・計算方法</a></footer>
 </main>
