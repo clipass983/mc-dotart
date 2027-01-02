@@ -126,3 +126,13 @@ code{color:#252d28}
 form,section{grid-row:1}footer{grid-row:2}
 #previewWrap{grid-row:1;min-width:0;align-self:stretch}
 @media(max-width:760px){#previewWrap{order:-1}}
+.detailHead{font-weight:600;font-size:13px;margin:10px 0 6px}
+.detailSizes{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line)}
+.detailSizes div{text-align:center;padding:8px 4px;font-size:12px;color:#555e59}
+.detailSizes div+div{border-left:1px solid var(--line)}
+.detailSizes strong{font-size:16px;margin:3px 0}
+.detailColors{display:grid;grid-template-columns:1fr 1fr;gap:2px 28px}
+.detailColor{display:flex;align-items:center;gap:7px;font-size:13px;padding:3px 0;border-bottom:1px solid #eef0ef}
+.detailColorCount{margin-left:auto;font-family:var(--mono)}
+.detailColor small{width:44px;text-align:right}
+@media(max-width:760px){.detailColors{grid-template-columns:1fr}}

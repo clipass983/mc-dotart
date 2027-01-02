@@ -20,17 +20,24 @@ function detailStats(){
   if(!result){body.replaceChildren();return}
   const bySize=[0,0,0,0,0],byColor=new Array(17).fill(0);
   for(let i=0;i<result.points.length;i++){bySize[result.sizes[i]]++;byColor[result.colors[i]]++}
-  const total=result.sizes.reduce((a,n)=>a+n,0);
-  const lines=[1,2,3,4].map(k=>k+'本束 '+bySize[k].toLocaleString('ja-JP')+' 配置');
-  lines.push('ろうそく計 '+total.toLocaleString('ja-JP')+' 本');
-  const rows=lines.map(text=>{const d=document.createElement('div');d.textContent=text;return d});
-  byColor.map((n,i)=>[n,i]).filter(([n])=>n).sort((a,b)=>b[0]-a[0]).forEach(([n,i])=>{
-    const d=document.createElement('div'),sw=document.createElement('span');
-    sw.className='swatch';sw.style.background='rgb('+candle.palette[i].join(',')+')';
-    d.append(sw,colorNames[i]+' '+n.toLocaleString('ja-JP')+' 配置');
-    rows.push(d);
+  const total=result.sizes.reduce((a,n)=>a+n,0),points=result.points.length;
+  const pct=n=>(100*n/points).toFixed(1)+'%';
+  const el=(tag,cls,text)=>{const d=document.createElement(tag);if(cls)d.className=cls;if(text!=null)d.textContent=text;return d};
+  const head=el('div','detailHead','束の内訳（配置 '+points.toLocaleString('ja-JP')+' ／ ろうそく計 '+total.toLocaleString('ja-JP')+' 本）');
+  const sizes=el('div','detailSizes');
+  [1,2,3,4].forEach(k=>{
+    const cell=el('div');
+    cell.append(el('span',null,k+'本束'),el('strong',null,bySize[k].toLocaleString('ja-JP')),el('small',null,pct(bySize[k])));
+    sizes.append(cell);
   });
-  body.replaceChildren(...rows);
+  const colors=el('div','detailColors');
+  byColor.map((n,i)=>[n,i]).filter(([n])=>n).sort((a,b)=>b[0]-a[0]).forEach(([n,i])=>{
+    const row=el('div','detailColor'),sw=el('span','swatch');
+    sw.style.background='rgb('+candle.palette[i].join(',')+')';
+    row.append(sw,el('span','detailColorName',colorNames[i]),el('span','detailColorCount',n.toLocaleString('ja-JP')),el('small',null,pct(n)));
+    colors.append(row);
+  });
+  body.replaceChildren(head,sizes,el('div','detailHead','色ごとの配置数'),colors);
 }
 function view(original){
   showSource=original;
