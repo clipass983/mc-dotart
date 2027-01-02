@@ -25,6 +25,8 @@ A browser tool that turns an image into a Minecraft Java Edition data pack (ZIP)
 
 For .schem and .litematic, the origin is the block at center X, eye Y and center Z in flight, or three blocks above the center floor block in glass floor mode. Absolute coordinates are not included. Import into an empty world and verify the origin and height before placement.
 
+After placement, stand at the center of the origin block (X+0.5, Z+0.5) with your eye height at the origin Y. On the F3 screen, XYZ should be near the origin, Facing should be south, and the second angle number (vertical angle) should match the viewing angle you set. For example, an 85 degree setting means facing south and looking 85 degrees down. Match the field of view setting too.
+
 These two formats are saved compressed. Old browsers may not be able to create them. In that case, and when the placement area is too large, choose ZIP.
 
 ## Settings
