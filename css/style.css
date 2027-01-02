@@ -101,7 +101,7 @@ code{color:#252d28}
 #zipHelp .codeRow code{margin:0}
 .stage{background:white}
 #stats strong{overflow-wrap:anywhere}
-@media(min-width:761px){section{align-self:start;position:sticky;top:12px}}
+@media(min-width:761px){section{align-self:start;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}}
 #materials{display:block;text-align:center;padding:0 12px 14px;color:#222}
 #imageError:not(:empty){padding:9px 12px;border:1px solid var(--line);border-left:3px solid var(--green);color:#111;background:white;line-height:1.6;overflow-wrap:anywhere}
 
@@ -121,3 +121,5 @@ code{color:#252d28}
 #detailStats summary{cursor:pointer;font-weight:600;padding:6px 0}
 #detailBody{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 16px;font-size:13px;padding:6px 0}
 #detailBody .swatch{display:inline-block;width:12px;height:12px;border:1px solid #bbb;margin-right:6px;vertical-align:-1px}
+#bgRow{justify-content:flex-start;gap:12px;padding:10px 16px 0}
+#detailStats{padding:0 16px 12px}
