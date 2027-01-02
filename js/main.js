@@ -459,7 +459,7 @@ download.onclick=async()=>{
   const fmt=format,data=result,position=coords(),v=version();
   saving=true;saveError='';update();
   try{
-    const blob=fmt==='datapack'?datapack(data,candle,...position,v,standing()?+$('width').value:0)
+    const blob=fmt==='datapack'?await datapack(data,candle,...position,v,standing()?+$('width').value:0)
       :fmt==='schem'?await schem(data,candle,v,standing()?+$('width').value:0)
       :await litematic(data,candle,v,standing()?+$('width').value:0);
     const link=document.createElement('a');
