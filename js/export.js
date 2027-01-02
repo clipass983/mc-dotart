@@ -34,12 +34,17 @@ async function gzip(bytes){
   const stream=bytes.stream().pipeThrough(new CompressionStream('gzip'));
   return new Blob([await new Response(stream).arrayBuffer()]);
 }
-function bounds(points){
+function bounds(points,glassWidth=0){
   let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,z0=1e9,z1=-1e9;
   for(const p of points){
     const x=pointX(p),z=pointZ(p),y=-depthOf(p);
     x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);
     y0=Math.min(y0,y);y1=Math.max(y1,y);
+  }
+  if(glassWidth){
+    const r=(glassWidth-1)/2;
+    x0=Math.min(x0,-r);x1=Math.max(x1,r);z0=Math.min(z0,-r);z1=Math.max(z1,r);
+    y0=Math.min(y0,-3);y1=Math.max(y1,-3);
   }
   return {x0,y0,z0,w:x1-x0+1,h:y1-y0+1,l:z1-z0+1};
 }
@@ -48,22 +53,36 @@ function nbtError(b){
   if(!canCompress)return 'このブラウザはgzip圧縮に未対応です。データパック（ZIP）を選んでください。';
   if(b&&b.w*b.h*b.l>32000000)return '空気を含む体積が3,200万マスを超えます。データパック（ZIP）を選んでください。';
 }
-function checkedBounds(points){
-  const b=bounds(points),error=nbtError(b);
+function checkedBounds(points,glassWidth){
+  const b=bounds(points,glassWidth),error=nbtError(b);
   if(error)throw Error(error);
   return b;
 }
-function blockIndex(p,b){
-  return ((-depthOf(p)-b.y0)*b.l+pointZ(p)-b.z0)*b.w+pointX(p)-b.x0;
+function cellIndex(x,y,z,b){
+  return ((y-b.y0)*b.l+z-b.z0)*b.w+x-b.x0;
 }
-async function schem({points,colors,sizes},model,version){
-  const b=checkedBounds(points),states=[];
+function blockIndex(p,b){
+  return cellIndex(pointX(p),-depthOf(p),pointZ(p),b);
+}
+// ガラス床は原点の3下、中心に置く。データパックと同じ位置。
+function glassCells(glassWidth){
+  const cells=[];
+  if(glassWidth){
+    const r=(glassWidth-1)/2;
+    for(let x=-r;x<=r;x++)for(let z=-r;z<=r;z++)cells.push([x,-3,z]);
+  }
+  return cells;
+}
+async function schem({points,colors,sizes},model,version,glassWidth=0){
+  const b=checkedBounds(points,glassWidth),states=[];
   for(let i=0;i<model.palette.length;i++)for(let k=1;k<=4;k++)states.push('minecraft:'+model.state(i,k));
   const data=new Uint8Array(b.w*b.h*b.l);
+  for(const [x,y,z] of glassCells(glassWidth))data[cellIndex(x,y,z,b)]=states.length+1;
   for(let i=0;i<points.length;i++){
     data[blockIndex(points[i],b)]=colors[i]*4+sizes[i];
   }
   const palette=[['minecraft:air',NBT.int,0],...states.map((s,i)=>[s,NBT.int,i+1])];
+  if(glassWidth)palette.push(['minecraft:glass',NBT.int,states.length+1]);
   return gzip(nbtWriter().root('Schematic',[
     ['Version',NBT.int,2],['DataVersion',NBT.int,version.data],
     ['Width',NBT.short,b.w],['Height',NBT.short,b.h],['Length',NBT.short,b.l],
@@ -72,25 +91,30 @@ async function schem({points,colors,sizes},model,version){
     ['Metadata',NBT.compound,[
       ['WEOffsetX',NBT.int,b.x0],['WEOffsetY',NBT.int,b.y0],['WEOffsetZ',NBT.int,b.z0]
     ]],
-    ['PaletteMax',NBT.int,states.length+1],['Palette',NBT.compound,palette],
+    ['PaletteMax',NBT.int,palette.length],['Palette',NBT.compound,palette],
     ['BlockData',7,data]
   ]));
 }
-async function litematic({points,colors,sizes},model,version){
-  const b=checkedBounds(points),volume=b.w*b.h*b.l;
+async function litematic({points,colors,sizes},model,version,glassWidth=0){
+  const b=checkedBounds(points,glassWidth),volume=b.w*b.h*b.l;
   const palette=[{name:'minecraft:air'}];
   for(let i=0;i<model.palette.length;i++)for(let k=1;k<=4;k++){
     const s=model.state(i,k),m=s.match(/^([a-z_]+)(?:\[(.*)\])?$/);
     const props=m[2]?m[2].split(',').map(p=>p.split('=')):[];
     palette.push({name:'minecraft:'+m[1],props});
   }
+  const glass=glassCells(glassWidth);
+  if(glassWidth)palette.push({name:'minecraft:glass'});
   const bits=Math.max(2,Math.ceil(Math.log2(palette.length)));
   const longs=new BigInt64Array(Math.ceil(volume*bits/64));
-  for(let i=0;i<points.length;i++){
-    const idx=blockIndex(points[i],b),bit=idx*bits,word=bit>>6,off=bit&63;
-    const v=BigInt(colors[i]*4+sizes[i]);
+  const put=(idx,v)=>{
+    const bit=idx*bits,word=bit>>6,off=bit&63;
     longs[word]|=v<<BigInt(off);
     if(off+bits>64)longs[word+1]|=v>>BigInt(64-off);
+  };
+  for(const [x,y,z] of glass)put(cellIndex(x,y,z,b),BigInt(palette.length-1));
+  for(let i=0;i<points.length;i++){
+    put(blockIndex(points[i],b),BigInt(colors[i]*4+sizes[i]));
   }
   const pos=[['x',NBT.int,b.x0],['y',NBT.int,b.y0],['z',NBT.int,b.z0]];
   const size=[['x',NBT.int,b.w],['y',NBT.int,b.h],['z',NBT.int,b.l]];
@@ -113,7 +137,7 @@ async function litematic({points,colors,sizes},model,version){
     ['Metadata',NBT.compound,[
       ['Name',NBT.string,'mc-dotart'],['Author',NBT.string,'mc-dotart'],
       ['Description',NBT.string,''],
-      ['RegionCount',NBT.int,1],['TotalBlocks',NBT.int,points.length],
+      ['RegionCount',NBT.int,1],['TotalBlocks',NBT.int,points.length+glass.length],
       ['TotalVolume',NBT.int,volume],
       ['TimeCreated',NBT.long,BigInt(Date.now())],
       ['TimeModified',NBT.long,BigInt(Date.now())],

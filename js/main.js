@@ -153,7 +153,7 @@ function update(){
   $('heightNote').textContent='このバージョンで置ける高さ: Y '+v.bottom+' 〜 '+v.top;
   $('relative').hidden=zip;
   $('relative').textContent=(format==='schem'?'WorldEditで読み込み、貼り付けます。':'Litematicaで読み込み、配置します。')+(standing()?'原点は床の3上です。':'原点は視点です。');
-  $('guide').textContent=standing()?'南向き（ヨー0°）、ピッチ'+angle+'°、縦画角（視野）'+$('fov').value+'°。床が完成してから中央に立ってください。':zip?'ZIPを展開せずワールドの datapacks に入れ、/reload 後に飛行中に移動してください。':'読み込み時は原点と貼り付け先の高さを確認してください。';
+  $('guide').textContent=standing()?'南向き（ヨー0°）、ピッチ'+angle+'°、縦画角（視野）'+$('fov').value+'°。床が完成してから中央に立ってください。':zip?'ダウンロードしたファイルをワールドの datapacks に入れ、/reload 後に飛行中に移動してください。':'読み込み時は原点と貼り付け先の高さを確認してください。';
   $('tp').textContent='';
   $('materials').textContent='';
   const issue=zip?'':nbtError(result?.box);
@@ -424,8 +424,8 @@ download.onclick=async()=>{
   saving=true;saveError='';update();
   try{
     const blob=fmt==='datapack'?datapack(data,candle,...position,v,standing()?+$('width').value:0)
-      :fmt==='schem'?await schem(data,candle,v)
-      :await litematic(data,candle,v);
+      :fmt==='schem'?await schem(data,candle,v,standing()?+$('width').value:0)
+      :await litematic(data,candle,v,standing()?+$('width').value:0);
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
     link.download='mc-dotart.'+(fmt==='datapack'?'zip':fmt);
